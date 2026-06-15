@@ -1,7 +1,7 @@
 # AccountTray
 
-[![CI](https://github.com/corevector/accounttray/actions/workflows/ci.yml/badge.svg)](https://github.com/corevector/accounttray/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/corevector/accounttray?label=release&sort=semver)](https://github.com/corevector/accounttray/releases/latest)
+[![CI](https://github.com/corevector-dev/accounttray/actions/workflows/ci.yml/badge.svg)](https://github.com/corevector-dev/accounttray/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/corevector-dev/accounttray?label=release&sort=semver)](https://github.com/corevector-dev/accounttray/releases/latest)
 [![Platform](https://img.shields.io/badge/macOS-13%2B-black?logo=apple)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6-orange?logo=swift)](https://swift.org)
 
@@ -37,7 +37,7 @@ without a token yet read as "unavailable":
 
 ## Install
 
-Grab the latest `.dmg` or `.zip` from [**Releases**](https://github.com/corevector/accounttray/releases/latest),
+Grab the latest `.dmg` or `.zip` from [**Releases**](https://github.com/corevector-dev/accounttray/releases/latest),
 move `AccountTray.app` to `/Applications`, and launch it — it lives in the menu bar (no Dock icon).
 
 > The app is **ad-hoc signed**. On first launch, right-click → Open (or allow it in
