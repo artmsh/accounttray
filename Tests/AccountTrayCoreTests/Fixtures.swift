@@ -1,0 +1,54 @@
+import Foundation
+
+enum Fixtures {
+    // Claude GET /api/oauth/usage (captured 2026-06-14, values trimmed)
+    static let claudeUsage = #"""
+    {"five_hour":{"utilization":37.0,"resets_at":"2026-06-14T19:49:59.642023+00:00"},
+     "seven_day":{"utilization":12.5,"resets_at":"2026-06-20T00:00:00+00:00"},
+     "seven_day_sonnet":{"utilization":4.0,"resets_at":"2026-06-20T00:00:00+00:00"},
+     "seven_day_opus":null,"seven_day_cowork":null,"tangelo":null,
+     "extra_usage":{"is_enabled":false,"monthly_limit":null,"used_credits":null,
+                    "utilization":null,"currency":null,"disabled_reason":"org_level_disabled"}}
+    """#
+
+    // Claude GET /api/oauth/profile (captured shape, ids anonymized)
+    static let claudeProfile = #"""
+    {"account":{"uuid":"acc-uuid","full_name":"A","display_name":"A","email":"artm.ua@gmail.com",
+                "has_claude_max":true,"has_claude_pro":false,"created_at":"2026-02-01T00:00:00Z"},
+     "organization":{"uuid":"org-uuid","name":"Personal","organization_type":"personal",
+                     "billing_type":"stripe","rate_limit_tier":"default_claude_max_5x",
+                     "has_extra_usage_enabled":false,"subscription_status":"active",
+                     "subscription_created_at":"2026-02-27T15:37:01+00:00"},
+     "application":{"uuid":"app","name":"Claude Code","slug":"claude-code"},"enabled_plugins":[]}
+    """#
+
+    // Codex rate_limits fragment (captured verbatim from ~/.codex/logs_2.sqlite)
+    static let codexRateLimits = #"""
+    {"allowed":true,"limit_reached":false,
+     "primary":{"used_percent":18,"window_minutes":300,"reset_after_seconds":17833,"reset_at":1781437426},
+     "secondary":{"used_percent":77,"window_minutes":10080,"reset_after_seconds":469700,"reset_at":1781889292}}
+    """#
+
+    // A log body wrapping the rate_limits object (as stored in feedback_log_body)
+    static let codexLogBody = #"""
+    {"event":"token_count","other":"x","rate_limits":\#(codexRateLimits),"code_review_rate_limits":null,"credits":null}
+    """#
+
+    // Gemini :loadCodeAssist (tier)
+    static let geminiLoad = #"""
+    {"currentTier":{"id":"free-tier","name":"Free"},"cloudaicompanionProject":"gen-lang-client-123"}
+    """#
+
+    // Gemini :retrieveUserQuota (buckets; one omits remainingAmount at 100%)
+    static let geminiQuota = #"""
+    {"buckets":[
+      {"remainingFraction":0.62,"resetTime":"2026-06-14T20:00:00Z","tokenType":"REQUESTS","modelId":"gemini-3.1-pro-preview"},
+      {"remainingFraction":1.0,"resetTime":"2026-06-14T20:00:00Z","tokenType":"REQUESTS","modelId":"gemini-3.1-flash"}]}
+    """#
+
+    // DeepSeek GET /user/balance (amounts are STRINGS)
+    static let deepseekBalance = #"""
+    {"is_available":true,"balance_infos":[
+      {"currency":"USD","total_balance":"110.00","granted_balance":"10.00","topped_up_balance":"100.00"}]}
+    """#
+}

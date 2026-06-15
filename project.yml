@@ -1,0 +1,58 @@
+name: AccountTray
+options:
+  bundleIdPrefix: dev.corevector
+  deploymentTarget:
+    macOS: "13.0"
+  createIntermediateGroups: true
+packages:
+  AccountTrayCore:
+    path: .
+targets:
+  AccountTrayUITestHost:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/AccountTray
+        excludes:
+          - AccountTrayApp.swift
+      - path: UITestHost
+    dependencies:
+      - package: AccountTrayCore
+        product: AccountTrayCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.corevector.accounttray.uitesthost
+        GENERATE_INFOPLIST_FILE: "YES"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGNING_ALLOWED: "YES"
+  AccountTrayUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - UITests
+    dependencies:
+      - target: AccountTrayUITestHost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.corevector.accounttray.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+        SWIFT_VERSION: "6.0"
+        TEST_TARGET_NAME: AccountTrayUITestHost
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGNING_ALLOWED: "YES"
+schemes:
+  AccountTrayUITestHost:
+    build:
+      targets:
+        AccountTrayUITestHost: all
+        AccountTrayUITests: [test]
+    test:
+      targets:
+        - AccountTrayUITests

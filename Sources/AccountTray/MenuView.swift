@@ -1,0 +1,165 @@
+import SwiftUI
+import AppKit
+import AccountTrayCore
+
+// The Compact tray quota-manager popover (prototype `ListView` + the popover shell).
+// Provider-grouped account rows with inline 5h/1w meters, tap-to-expand detail, a switch-confirm
+// overlay, and a bottom toast. The `+`/gear toolbar opens the real Window (the OAuth browser
+// handoff dismisses a menu-bar popover, so add/settings live in a window).
+
+private let ORDER: [ProviderID] = [.claude, .codex, .gemini, .deepseek]
+
+struct MenuView: View {
+    @ObservedObject var model: StatusModel
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        let t = Tokens(scheme)
+        ZStack {
+            VStack(spacing: 0) {
+                header(t)
+                Rectangle().fill(t.hair).frame(height: 0.5)
+                ScrollView { groups(t) }
+                    .frame(maxHeight: 480)
+            }
+            .frame(width: Tray.popWidth)
+            .background(t.bg)
+            .background(.ultraThinMaterial)
+
+            if let target = model.confirmTarget {
+                SwitchConfirmOverlay(
+                    target: target,
+                    onCancel: { model.cancelSwitch() },
+                    onConfirm: { model.confirmSwitch() })
+            }
+        }
+        .frame(width: Tray.popWidth)
+        .overlay(alignment: .bottom) {
+            if let toast = model.toast {
+                TrayToast(message: toast.message, systemIcon: toast.icon, color: toast.color)
+                    .padding(.bottom, 18)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .id(toast.id)
+            }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: model.toast)
+        .animation(.easeOut(duration: 0.16), value: model.confirmTarget)
+    }
+
+    // MARK: header / toolbar (prototype ListView ~165-173)
+
+    private func header(_ t: Tokens) -> some View {
+        HStack(spacing: 8) {
+            GaugeGlyph(size: 15, stroke: 1.6, color: t.text)
+            Text("Quota").font(.system(size: 13, weight: .heavy)).foregroundStyle(t.text)
+            Spacer(minLength: 8)
+            HStack(spacing: 2) {
+                TBtn(icon: "arrow.clockwise", help: "Refresh") { model.refreshAndToast() }
+                TBtn(icon: "plus", help: "Add account") { openPanel(.add) }
+                TBtn(icon: "gearshape", help: "Settings") { openPanel(.settings) }
+                TBtn(icon: "power", help: "Quit") { NSApplication.shared.terminate(nil) }
+            }
+        }
+        .padding(.init(top: 9, leading: 13, bottom: 9, trailing: 10))
+    }
+
+    // MARK: provider groups
+
+    private func groups(_ t: Tokens) -> some View {
+        VStack(spacing: 0) {
+            let present = ORDER.filter { !model.accounts(for: $0).isEmpty }
+            if present.isEmpty {
+                emptyState(t)
+            } else {
+                ForEach(Array(present.enumerated()), id: \.element) { gi, g in
+                    groupHeader(t, g)
+                    let accs = model.accounts(for: g)
+                    ForEach(Array(accs.enumerated()), id: \.element) { i, a in
+                        CompactAccountRow(
+                            account: a,
+                            vm: RowVM(account: a, result: model.reports[a]),
+                            isActive: model.isActive(a),
+                            canSwitch: model.canSwitch(a),
+                            isLast: i == accs.count - 1,
+                            expanded: model.isExpanded(a),
+                            onToggle: { model.toggleExpand(a) },
+                            onUse: { model.requestSwitch(a) },
+                            onManage: { openManage(a.provider) },
+                            onSignOut: { model.removeAccount(a) })
+                    }
+                    if gi < present.count - 1 {
+                        Rectangle().fill(t.hair).frame(height: 0.5).padding(.vertical, 4)
+                    }
+                }
+            }
+            Color.clear.frame(height: 6)
+        }
+    }
+
+    private func groupHeader(_ t: Tokens, _ g: ProviderID) -> some View {
+        HStack(spacing: 7) {
+            ProviderChip(provider: g, size: 15, radius: 4)
+            Text(ProviderInfo.of(g).name)
+                .font(.system(size: 11, weight: .semibold)).tracking(0.2)
+                .foregroundStyle(t.text2)
+            Spacer(minLength: 0)
+        }
+        .padding(.init(top: 9, leading: 12, bottom: 5, trailing: 12))
+    }
+
+    private func emptyState(_ t: Tokens) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: "person.crop.circle.badge.plus")
+                .font(.system(size: 26)).foregroundStyle(t.text3)
+            Text("No accounts yet").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(t.text2)
+            Text("Click ＋ to connect a provider.").font(.system(size: 11)).foregroundStyle(t.text3)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 34)
+    }
+
+    // MARK: actions
+
+    private func openPanel(_ mode: StatusModel.WindowMode) {
+        model.windowMode = mode
+        NSApp.setActivationPolicy(.regular)
+        openWindow(id: "settings")
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func openManage(_ provider: ProviderID) {
+        let url: URL? = {
+            switch provider {
+            case .claude:   return URL(string: "https://claude.ai/settings/usage")
+            case .codex:    return URL(string: "https://platform.openai.com/usage")
+            case .gemini:   return URL(string: "https://aistudio.google.com/usage")
+            case .deepseek: return URL(string: "https://platform.deepseek.com/usage")
+            }
+        }()
+        if let url { NSWorkspace.shared.open(url) }
+    }
+}
+
+// MARK: - Toolbar button (.tbtn)
+
+private struct TBtn: View {
+    let icon: String
+    let help: String
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+
+    var body: some View {
+        let t = Tokens(scheme)
+        Image(systemName: icon)
+            .font(.system(size: 14))
+            .foregroundStyle(hovering ? t.text : t.text2)
+            .frame(width: 25, height: 25)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(hovering ? t.cardHi : Color.clear))
+            .contentShape(Rectangle())
+            .onTapGesture(perform: action)
+            .onHover { hovering = $0 }
+            .help(help)
+    }
+}

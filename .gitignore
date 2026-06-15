@@ -1,0 +1,16 @@
+# SwiftPM
+/.build/
+/.swiftpm/
+Package.resolved
+
+# xcodegen output (regenerated from project.yml)
+/AccountTray.xcodeproj/
+
+# Build artifacts
+/AccountTray.app/
+/*.zip
+/*.dmg
+DerivedData/
+
+# macOS
+.DS_Store

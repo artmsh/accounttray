@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: write   # the release job creates tags + releases
+
+jobs:
+  # ── Tests on every push / PR (this job is the CI badge) ──────────────────────
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Versions
+        run: swift --version && xcodebuild -version
+      - name: Build
+        run: swift build
+      - name: Unit tests
+        run: swift test
+        # (XCUITest is not run in CI — it needs an interactive automation session;
+        #  it's a local/manual check. The 47 unit tests cover the core + app logic.)
+
+  # ── Release on green push to main, only when VERSION was bumped ──────────────
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history → release notes from commits
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Read version
+        id: ver
+        run: echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Already released?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "VERSION=$V already released — not a version bump, skipping release."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "VERSION=$V is new — cutting a release."
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build .app
+        if: steps.check.outputs.go == 'true'
+        run: ./packaging/bundle.sh
+
+      - name: Package .zip + .dmg
+        if: steps.check.outputs.go == 'true'
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          ditto -c -k --keepParent AccountTray.app "AccountTray-v$V.zip"
+          hdiutil create -volname "AccountTray" -srcfolder AccountTray.app -ov -format UDZO "AccountTray-v$V.dmg"
+
+      - name: Compile release notes
+        if: steps.check.outputs.go == 'true'
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          PREV=$(git tag -l 'v*' --sort=-v:refname | head -1)
+          {
+            echo "### What's changed in v$V"
+            echo ""
+            if [ -n "$PREV" ]; then
+              git log "$PREV..HEAD" --no-merges --pretty=format:'- %s (%h)'
+            else
+              git log --no-merges --pretty=format:'- %s (%h)'
+            fi
+            echo ""
+          } > release_notes.md
+          cat release_notes.md
+
+      - name: Create release
+        if: steps.check.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          gh release create "v$V" \
+            "AccountTray-v$V.zip" "AccountTray-v$V.dmg" \
+            --title "AccountTray v$V" \
+            --target "${{ github.sha }}" \
+            --notes-file release_notes.md

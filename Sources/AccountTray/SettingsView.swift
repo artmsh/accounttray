@@ -1,0 +1,178 @@
+import SwiftUI
+import AccountTrayCore
+
+// Settings pane shown in the Window (the prototype has no dedicated settings screen — a gear icon
+// only — so this is built to the same .pop token system as the popover for visual consistency).
+
+struct SettingsView: View {
+    @ObservedObject var model: StatusModel
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dismiss) private var dismiss
+    @State private var interval: Double = 300
+
+    var body: some View {
+        let t = Tokens(scheme)
+        VStack(spacing: 0) {
+            header(t)
+            Rectangle().fill(t.hair).frame(height: 0.5)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    sectionLabel("ACCOUNTS")
+                    if model.config.accounts.isEmpty {
+                        Text("No accounts yet.")
+                            .font(.system(size: 11.5)).foregroundStyle(t.text3)
+                            .padding(.horizontal, 14).padding(.bottom, 4)
+                    } else {
+                        ForEach(model.config.accounts, id: \.self) { accountRow($0, t) }
+                    }
+                    Button { model.windowMode = .add } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "plus")
+                            Text("Add account…")
+                        }
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(t.accent)
+                        .frame(maxWidth: .infinity).padding(.vertical, 9)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(t.card))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("addAccountButton")
+                    .padding(.horizontal, 14).padding(.top, 6)
+
+                    sectionLabel("REFRESH INTERVAL")
+                    HStack(spacing: 8) {
+                        HStack {
+                            TextField("", value: $interval, format: .number)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 12.5, design: .monospaced))
+                                .foregroundStyle(t.text).frame(width: 56)
+                            Text("seconds").font(.system(size: 11)).foregroundStyle(t.text2)
+                        }
+                        .padding(.horizontal, 11).padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(t.field))
+                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(t.hairOut, lineWidth: 0.5))
+                        Spacer(minLength: 0)
+                        Button {
+                            model.config.refreshIntervalSec = Int(interval)
+                            model.persist(); model.scheduleTimer()
+                        } label: {
+                            Text("Apply").font(.system(size: 12, weight: .medium)).foregroundStyle(t.text)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(t.cardHi))
+                                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(t.hairOut, lineWidth: 0.5))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 14)
+
+                    LaunchAtLoginToggle().padding(.horizontal, 14).padding(.top, 12)
+
+                    Text("AccountTray v\(Self.appVersion)")
+                        .font(.system(size: 10.5)).foregroundStyle(t.text3)
+                        .padding(.horizontal, 14).padding(.top, 16)
+                }
+                .padding(.bottom, 14)
+            }
+            .frame(maxHeight: 440)
+        }
+        .frame(width: Tray.popWidth)
+        .background(t.bg)
+        .background(.ultraThinMaterial)
+        .onAppear { interval = Double(model.config.refreshIntervalSec) }
+    }
+
+    /// Single-integer build version stamped into the bundle (VERSION file); "dev" when run unbundled.
+    static var appVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
+    }
+
+    private func header(_ t: Tokens) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "gearshape").font(.system(size: 14)).foregroundStyle(t.text2)
+            Text("Settings").font(.system(size: 13, weight: .semibold)).foregroundStyle(t.text)
+            Spacer(minLength: 0)
+            Button { dismiss() } label: {
+                Text("Done").font(.system(size: 12, weight: .medium)).foregroundStyle(t.accent)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.init(top: 10, leading: 14, bottom: 10, trailing: 14))
+    }
+
+    private func sectionLabel(_ s: String) -> some View {
+        Text(s)
+            .font(.system(size: 10.5, weight: .bold)).tracking(0.6)
+            .foregroundStyle(Tokens(scheme).text3)
+            .padding(.init(top: 14, leading: 14, bottom: 8, trailing: 14))
+    }
+
+    @ViewBuilder
+    private func accountRow(_ a: Account, _ t: Tokens) -> some View {
+        HStack(spacing: 9) {
+            ProviderChip(provider: a.provider, size: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(a.label ?? a.email)
+                    .font(.system(size: 12.5, design: .monospaced)).foregroundStyle(t.text)
+                    .lineLimit(1).truncationMode(.tail)
+                    .accessibilityIdentifier("accountRow-\(a.provider.rawValue)-\(a.email)")
+                Text(ProviderInfo.of(a.provider).name)
+                    .font(.system(size: 10)).foregroundStyle(t.text3)
+            }
+            Spacer(minLength: 6)
+            if model.isActive(a) {
+                Text("ACTIVE")
+                    .font(.system(size: 9.5, weight: .semibold)).tracking(0.2)
+                    .foregroundStyle(t.accent)
+                    .padding(.vertical, 2).padding(.horizontal, 6)
+                    .background(Capsule().fill(t.accentSoft))
+            }
+            RemoveButton { model.removeAccount(a) }
+        }
+        .padding(.vertical, 7).padding(.horizontal, 14)
+    }
+}
+
+private struct RemoveButton: View {
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+    var body: some View {
+        let t = Tokens(scheme)
+        Image(systemName: "trash")
+            .font(.system(size: 12))
+            .foregroundStyle(hovering ? t.red : t.text2)
+            .frame(width: 24, height: 24)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovering ? t.card : .clear))
+            .contentShape(Rectangle())
+            .onTapGesture(perform: action)
+            .onHover { hovering = $0 }
+    }
+}
+
+import ServiceManagement
+
+struct LaunchAtLoginToggle: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var on = SMAppService.mainApp.status == .enabled
+    @State private var note = ""
+
+    var body: some View {
+        let t = Tokens(scheme)
+        VStack(alignment: .leading, spacing: 2) {
+            Toggle(isOn: $on) {
+                Text("Launch at login").font(.system(size: 12.5)).foregroundStyle(t.text)
+            }
+            .toggleStyle(.switch)
+            .onChange(of: on, perform: { want in
+                do {
+                    if want { try SMAppService.mainApp.register() }
+                    else { try SMAppService.mainApp.unregister() }
+                    note = SMAppService.mainApp.status == .requiresApproval ? "approve in System Settings → Login Items" : ""
+                } catch { note = "needs a stable signature; open Login Items"; SMAppService.openSystemSettingsLoginItems() }
+            })
+            if !note.isEmpty {
+                Text(note).font(.system(size: 10.5)).foregroundStyle(t.amber)
+            }
+        }
+    }
+}

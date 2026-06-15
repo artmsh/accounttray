@@ -1,0 +1,103 @@
+# AccountTray
+
+[![CI](https://github.com/corevector/accounttray/actions/workflows/ci.yml/badge.svg)](https://github.com/corevector/accounttray/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/corevector/accounttray?label=release&sort=semver)](https://github.com/corevector/accounttray/releases/latest)
+[![Platform](https://img.shields.io/badge/macOS-13%2B-black?logo=apple)](https://www.apple.com/macos/)
+[![Swift](https://img.shields.io/badge/Swift-6-orange?logo=swift)](https://swift.org)
+
+A native macOS menu-bar "quota cockpit" for people juggling multiple AI-coding accounts.
+Track plan, quota windows (5h / 1w) + reset timings, extra usage / balance, and the active
+account across **Claude Code**, **Codex**, **Gemini CLI**, and **DeepSeek** — and hot-swap the
+active Claude / Codex account when one taps out.
+
+![AccountTray popover](docs/screenshots/popover.png)
+
+The menu-bar glance shows the active Claude account's 5-hour remaining as `% · countdown`,
+recoloured green → amber → red as it depletes:
+
+![Menu-bar glance](docs/screenshots/glance.png)
+
+Switching swaps live credentials, so it asks first; usage that just reset surfaces as a toast.
+Gemini shows its rolling per-model buckets, DeepSeek its pay-as-you-go balance, and accounts
+without a token yet read as "unavailable":
+
+![States](docs/screenshots/states.png)
+
+## Features
+
+- **Glanceable menu bar** — `% · countdown` on the active Claude 5-hour window, system-adaptive.
+- **Per-provider groups** — minimal rows with inline 5h / 1w fuel-gauge meters; tap to expand
+  the full breakdown (windows, reset times, extra usage / credit balance, manage / sign-out).
+- **Confirmed switching** — flip the active Claude / Codex account; a confirm step guards the
+  live-credential swap, then a toast confirms.
+- **In-app OAuth** — add an account → browser hand-off → token captured into the macOS Keychain
+  (Claude manual-code, Codex / Gemini loopback, DeepSeek API key).
+- **Dark / light** — built on the system material + token palette.
+- Self-contained: no `clz` / `cb` / provider CLIs needed at runtime.
+
+## Install
+
+Grab the latest `.dmg` or `.zip` from [**Releases**](https://github.com/corevector/accounttray/releases/latest),
+move `AccountTray.app` to `/Applications`, and launch it — it lives in the menu bar (no Dock icon).
+
+> The app is **ad-hoc signed**. On first launch, right-click → Open (or allow it in
+> System Settings → Privacy & Security). A Developer-ID signature makes Keychain access and
+> launch-at-login prompt-free; ad-hoc builds re-prompt for Keychain access after each update.
+
+Or build from source:
+
+```sh
+./packaging/bundle.sh && open AccountTray.app
+```
+
+## Configure
+
+Accounts live in `~/.config/account-tray/config.json` as `{provider, email}` pairs; credentials
+live in the app's own macOS Keychain pool (`dev.corevector.accounttray`). Add accounts via the
+menu-bar **＋** → provider → browser sign-in. Switching writes the provider's native location
+(Claude Keychain item — merged to preserve the sibling `mcpOAuth` tokens; Codex `auth.json`,
+written atomically).
+
+| Provider | Quota source | Switchable |
+|----------|--------------|:----------:|
+| Claude Code | `/api/oauth/usage` + `/profile` (5h / 1w windows + extra usage) | ✅ |
+| Codex | local `~/.codex/logs_2.sqlite` rate-limits (zero quota burn) | ✅ |
+| Gemini CLI | `cloudcode-pa…:retrieveUserQuota` rolling buckets | — |
+| DeepSeek | `api.deepseek.com/user/balance` (pay-as-you-go) | — |
+
+## Versioning & releases
+
+The project uses a **single integer version** (`VERSION` file, starting at `1`). Bump it in the
+same change as any **non-minor code change**:
+
+```sh
+echo $(( $(cat VERSION) + 1 )) > VERSION
+```
+
+On a green push to `main`, CI cuts a release **only when `VERSION` names a tag that doesn't exist
+yet** — so docs/CI-only commits (which leave `VERSION` untouched) don't release. The release job
+builds the `.app`, packages `.zip` + `.dmg`, compiles notes from the commit messages since the
+previous `v*` tag, and publishes `v<VERSION>`. Minor changes ride along into the next bump.
+
+## Development
+
+```sh
+swift build           # build
+swift test            # 47 unit tests (Core + app logic)
+./packaging/bundle.sh # build + version-stamp + ad-hoc sign AccountTray.app
+
+# UI end-to-end test (needs an interactive automation session — local only, not in CI):
+xcodegen generate
+xcodebuild test -project AccountTray.xcodeproj -scheme AccountTrayUITestHost \
+  -destination 'platform=macOS' CODE_SIGN_IDENTITY=-
+```
+
+**Layout** — `Sources/AccountTrayCore` is a pure, fully-tested library (models, OAuth builders,
+parsers, Keychain pool, usage coordinator, active-account writer). `Sources/AccountTray` is the
+SwiftUI app: `TrayTheme` (design tokens + primitives + the `UsageReport`→view `RowVM`),
+`CompactAccountRow`, `MenuView` (the popover), `AddAccountPanel` / `AddAccountFlow`,
+`SwitchOverlays`, `SettingsView`, `AppShell` (menu-bar glance + window router). The UI is
+recreated from a [claude.ai/design](https://claude.ai/design) prototype.
+
+CI runs the unit suite on every push / PR (macOS); `AccountTray.xcodeproj` is generated from
+`project.yml` via [xcodegen](https://github.com/yonaskolb/XcodeGen) and is not committed.

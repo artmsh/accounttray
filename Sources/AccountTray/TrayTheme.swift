@@ -1,0 +1,273 @@
+import SwiftUI
+import AccountTrayCore
+
+// Foundation for the "Compact" tray quota manager design (handoff from claude.ai/design).
+// Tokens, status palette, provider chips, meters, the menu-bar gauge glyph, and a view-model
+// that maps the app's real `Result<UsageReport, Error>` into the fields the rows render.
+// Everything here is keyed off `colorScheme` so the panel is system-adaptive (dark/light).
+
+// MARK: - Color helpers
+
+extension Color {
+    /// sRGB from 0–255 channels + 0–1 alpha (matches the rgba() values in tray.css).
+    init(rgba r: Double, _ g: Double, _ b: Double, _ a: Double = 1) {
+        self = Color(.sRGB, red: r / 255, green: g / 255, blue: b / 255, opacity: a)
+    }
+    init(hex: UInt32) {
+        self = Color(.sRGB,
+                     red: Double((hex >> 16) & 0xFF) / 255,
+                     green: Double((hex >> 8) & 0xFF) / 255,
+                     blue: Double(hex & 0xFF) / 255, opacity: 1)
+    }
+}
+
+// MARK: - Design tokens (.pop.dark / .pop.light in tray.css)
+
+struct Tokens {
+    let dark: Bool
+    init(_ scheme: ColorScheme) { dark = scheme == .dark }
+
+    var bg: Color       { dark ? Color(rgba: 40, 40, 43, 0.78)   : Color(rgba: 249, 249, 251, 0.84) }
+    var text: Color     { dark ? Color(hex: 0xF4F4F6)            : Color(hex: 0x1D1D1F) }
+    var text2: Color    { dark ? Color(rgba: 235, 235, 245, 0.62): Color(rgba: 60, 60, 67, 0.62) }
+    var text3: Color    { dark ? Color(rgba: 235, 235, 245, 0.34): Color(rgba: 60, 60, 67, 0.34) }
+    var hair: Color     { dark ? Color(rgba: 255, 255, 255, 0.10): Color(rgba: 0, 0, 0, 0.09) }
+    var hairOut: Color  { dark ? Color(rgba: 255, 255, 255, 0.14): Color(rgba: 0, 0, 0, 0.10) }
+    var card: Color     { dark ? Color(rgba: 255, 255, 255, 0.06): Color(rgba: 255, 255, 255, 0.70) }
+    var cardHi: Color   { dark ? Color(rgba: 255, 255, 255, 0.10): Color(rgba: 255, 255, 255, 0.95) }
+    var track: Color    { dark ? Color(rgba: 255, 255, 255, 0.16): Color(rgba: 0, 0, 0, 0.10) }
+    var accent: Color   { dark ? Color(hex: 0x0A84FF)           : Color(hex: 0x007AFF) }
+    var accentSoft: Color { dark ? Color(rgba: 10, 132, 255, 0.20) : Color(rgba: 0, 122, 255, 0.13) }
+    var green: Color    { dark ? Color(hex: 0x30D158)           : Color(hex: 0x34C759) }
+    var amber: Color    { dark ? Color(hex: 0xFF9F0A)           : Color(hex: 0xFF9500) }
+    var red: Color      { dark ? Color(hex: 0xFF453A)           : Color(hex: 0xFF3B30) }
+    var field: Color    { dark ? Color(rgba: 0, 0, 0, 0.24)     : Color(rgba: 255, 255, 255, 0.90) }
+}
+
+enum Tray {
+    static let popWidth: CGFloat = 362
+
+    /// Fuel-gauge status by REMAINING fraction (green → amber → red as it depletes).
+    static func status(remaining: Double, _ scheme: ColorScheme) -> Color {
+        let t = Tokens(scheme)
+        if remaining < 0.15 { return t.red }
+        if remaining < 0.35 { return t.amber }
+        return t.green
+    }
+
+    /// "2h 14m" / "58m" / "<1m" countdown to a reset instant.
+    static func countdown(to date: Date?, now: Date = Date()) -> String {
+        guard let date else { return "—" }
+        let s = max(0, Int(date.timeIntervalSince(now)))
+        let h = s / 3600, m = (s % 3600) / 60
+        if h > 0 { return "\(h)h \(String(format: "%02d", m))m" }
+        if m > 0 { return "\(m)m" }
+        return "<1m"
+    }
+
+    private static let weekdayFmt: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "EEE, MMM d"; return f
+    }()
+    /// "Mon, Jun 16" for the weekly-window reset.
+    static func shortDate(_ date: Date?) -> String {
+        guard let date else { return "—" }
+        return weekdayFmt.string(from: date)
+    }
+
+    static func symbol(_ currency: String?) -> String {
+        switch (currency ?? "USD").uppercased() {
+        case "USD": return "$"
+        case "CNY", "RMB": return "¥"
+        case "EUR": return "€"
+        case "GBP": return "£"
+        default: return (currency.map { $0 + " " }) ?? "$"
+        }
+    }
+    static func money(_ v: Double, _ currency: String?) -> String {
+        symbol(currency) + String(format: "%.2f", v)
+    }
+    static func money(_ v: Decimal, _ currency: String?) -> String {
+        money(NSDecimalNumber(decimal: v).doubleValue, currency)
+    }
+}
+
+// MARK: - Provider identity (PROVIDERS in components.jsx)
+
+struct ProviderInfo {
+    let name: String
+    let mark: String
+    let fill: AnyShapeStyle
+
+    static func of(_ p: ProviderID) -> ProviderInfo {
+        switch p {
+        case .claude:   return .init(name: "Claude Code", mark: "C", fill: AnyShapeStyle(Color(hex: 0xC2613F)))
+        case .codex:    return .init(name: "Codex",       mark: "X", fill: AnyShapeStyle(Color(hex: 0x0E8F73)))
+        case .gemini:   return .init(name: "Gemini CLI",  mark: "G",
+            fill: AnyShapeStyle(LinearGradient(colors: [Color(hex: 0x4385F4), Color(hex: 0x9B6FD0)],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing)))
+        case .deepseek: return .init(name: "DeepSeek",    mark: "D", fill: AnyShapeStyle(Color(hex: 0x4D6BFE)))
+        }
+    }
+}
+
+// MARK: - Primitives
+
+/// Rounded-square provider badge with its mark letter.
+struct ProviderChip: View {
+    let provider: ProviderID
+    var size: CGFloat = 22
+    var radius: CGFloat? = nil
+    var body: some View {
+        let info = ProviderInfo.of(provider)
+        let r = radius ?? (size * 0.28).rounded()
+        RoundedRectangle(cornerRadius: r, style: .continuous)
+            .fill(info.fill)
+            .overlay(
+                RoundedRectangle(cornerRadius: r, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+            .overlay(Text(info.mark).font(.system(size: size * 0.52, weight: .heavy)).foregroundStyle(.white))
+            .frame(width: size, height: size)
+    }
+}
+
+/// Capsule meter; `remaining` (0–1) is the FILLED portion (fuel gauge), min 2.5% so it never vanishes.
+struct MeterBar: View {
+    let remaining: Double
+    let color: Color
+    var height: CGFloat = 5
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let t = Tokens(scheme)
+        GeometryReader { geo in
+            Capsule().fill(t.track)
+                .overlay(alignment: .leading) {
+                    Capsule().fill(color)
+                        .frame(width: geo.size.width * CGFloat(min(max(remaining, 0.025), 1)))
+                }
+        }
+        .frame(height: height)
+    }
+}
+
+/// Compact "5h ▮ 78%" metric used on the account row.
+struct CompactMetric: View {
+    let label: String
+    let remaining: Double
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let col = Tray.status(remaining: remaining, scheme)
+        let t = Tokens(scheme)
+        HStack(spacing: 4) {
+            Text(label).foregroundStyle(t.text3).fontWeight(.semibold)
+            MeterBar(remaining: remaining, color: col, height: 4).frame(width: 26)
+            Text("\(Int((remaining * 100).rounded()))%").foregroundStyle(col).fontWeight(.semibold)
+        }
+        .font(.system(size: 10.5, design: .monospaced))
+    }
+}
+
+/// The menu-bar gauge glyph (arc + needle + hub), from the Gauge component in components.jsx.
+struct GaugeGlyph: View {
+    var size: CGFloat = 15
+    var stroke: CGFloat = 1.6
+    var color: Color = .primary
+    var body: some View {
+        Canvas { ctx, sz in
+            let s = sz.width / 16
+            func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * s, y: y * s) }
+            var arc = Path()
+            arc.addArc(center: P(8, 11), radius: 5.5 * s,
+                       startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
+            ctx.stroke(arc, with: .color(color), style: StrokeStyle(lineWidth: stroke * s, lineCap: .round))
+            var needle = Path(); needle.move(to: P(8, 8.5)); needle.addLine(to: P(11, 6.1))
+            ctx.stroke(needle, with: .color(color), style: StrokeStyle(lineWidth: stroke * 1.05 * s, lineCap: .round))
+            let d = 1.2 * s
+            let hub = Path(ellipseIn: CGRect(x: P(8, 8.6).x - d / 2, y: P(8, 8.6).y - d / 2, width: d, height: d))
+            ctx.fill(hub, with: .color(color))
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+// MARK: - Row view-model (maps the real UsageReport → display fields)
+
+struct RowVM {
+    enum Kind { case loading, failed, windowed, buckets, balance }
+    struct BucketVM: Identifiable { let id = UUID(); let model: String; let remaining: Double?; let reset: String }
+
+    let kind: Kind
+    let plan: String?
+    // windowed (Claude / Codex)
+    let h5remaining: Double?
+    let h5reset: String?
+    let h5usedPct: Int?
+    let weekRemaining: Double?
+    let weekReset: String?
+    let weekUsedPct: Int?
+    // gemini rolling buckets
+    let buckets: [BucketVM]
+    // money
+    let extra: String?         // "$3.20" overage
+    let credits: String?       // "$12.40" balance
+    let renews: String?        // next billing date
+
+    init(account: Account, result: Result<UsageReport, Error>?, now: Date = Date()) {
+        switch result {
+        case .none:
+            kind = .loading; plan = nil
+            h5remaining = nil; h5reset = nil; h5usedPct = nil
+            weekRemaining = nil; weekReset = nil; weekUsedPct = nil
+            buckets = []; extra = nil; credits = nil; renews = nil
+        case .failure:
+            kind = .failed; plan = nil
+            h5remaining = nil; h5reset = nil; h5usedPct = nil
+            weekRemaining = nil; weekReset = nil; weekUsedPct = nil
+            buckets = []; extra = nil; credits = nil; renews = nil
+        case .success(let r):
+            plan = r.plan
+            // windows: pick a 5-hour-ish and a weekly-ish, else by order.
+            // (element type left to inference to avoid the SwiftUI.Window / Core.Window clash.)
+            let h5 = r.windows.first { w in
+                let l = w.label.lowercased()
+                return ["5", "hour", "5h", "5-hour"].contains { l.contains($0) }
+            } ?? r.windows.first
+            let week = r.windows.first { w in
+                let l = w.label.lowercased()
+                return ["week", "7", "1w", "weekly"].contains { l.contains($0) }
+            } ?? (r.windows.count > 1 ? r.windows[1] : nil)
+
+            // money
+            if let e = r.extra, e.isEnabled, let used = e.usedCredits, used > 0 {
+                extra = Tray.money(used, e.currency)
+            } else { extra = nil }
+            if let bal = r.balance.first {
+                credits = Tray.money(bal.total, bal.currency)
+            } else { credits = nil }
+            renews = r.nextBilling.map { Tray.shortDate($0) }
+
+            if !r.windows.isEmpty {
+                kind = .windowed
+                h5remaining = h5.map { 1 - min(max($0.usedPercent / 100, 0), 1) }
+                h5reset = h5.flatMap { $0.resetsAt }.map { Tray.countdown(to: $0, now: now) }
+                h5usedPct = h5.map { Int($0.usedPercent.rounded()) }
+                weekRemaining = week.map { 1 - min(max($0.usedPercent / 100, 0), 1) }
+                weekReset = week.flatMap { $0.resetsAt }.map { Tray.shortDate($0) }
+                weekUsedPct = week.map { Int($0.usedPercent.rounded()) }
+                buckets = []
+            } else if !r.buckets.isEmpty {
+                kind = .buckets
+                h5remaining = nil; h5reset = nil; h5usedPct = nil
+                weekRemaining = nil; weekReset = nil; weekUsedPct = nil
+                buckets = r.buckets.map {
+                    BucketVM(model: $0.model, remaining: $0.remainingFraction,
+                             reset: Tray.countdown(to: $0.resetsAt, now: now))
+                }
+            } else {
+                kind = .balance
+                h5remaining = nil; h5reset = nil; h5usedPct = nil
+                weekRemaining = nil; weekReset = nil; weekUsedPct = nil
+                buckets = []
+            }
+        }
+    }
+}
