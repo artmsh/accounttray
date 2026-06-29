@@ -10,10 +10,22 @@ enum AppEnv {
     /// One shared in-memory store so pool/writer/detector all see the same data under test.
     static let memoryStore = InMemorySecretStore()
 
-    /// Shared real store (KeychainSecretStore is stateless), mirroring `memoryStore`.
-    static let keychainStore = KeychainSecretStore()
+    /// Single real keychain, fronted by two different views below.
+    private static let realKeychain = KeychainSecretStore()
 
+    /// App-owned pool items (`dev.corevector.accounttray`): AccountTray is the sole writer, so the
+    /// read-through cache stays coherent (every `set` updates it) and avoids redundant keychain hits.
+    static let keychainStore = CachedSecretStore(realKeychain)
+
+    /// Store for the app's own credential pool — cached.
     static var secretStore: SecretStore { isUITesting ? memoryStore : keychainStore }
+
+    /// Store for provider-native locations (e.g. the Claude CLI's "Claude Code-credentials" item).
+    /// These are written by *external* tools and rotate independently, so they must be read live —
+    /// caching them freezes the active-account marker (and a stale read could clobber `mcpOAuth` on
+    /// a Claude switch). Uncached: reads hit the keychain every refresh; the OS keychain ACL
+    /// ("Always Allow") handles prompt-avoidance persistently, which an in-process cache cannot.
+    static var nativeStore: SecretStore { isUITesting ? memoryStore : realKeychain }
 
     static var configURL: URL {
         isUITesting

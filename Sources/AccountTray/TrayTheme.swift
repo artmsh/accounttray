@@ -167,10 +167,11 @@ struct CompactMetric: View {
 }
 
 /// The menu-bar gauge glyph (arc + needle + hub), from the Gauge component in components.jsx.
+/// Uses `.foreground` shading so it picks up the environment `foregroundStyle` — callers set color
+/// via `.foregroundStyle(color)` rather than a constructor parameter.
 struct GaugeGlyph: View {
     var size: CGFloat = 15
     var stroke: CGFloat = 1.6
-    var color: Color = .primary
     var body: some View {
         Canvas { ctx, sz in
             let s = sz.width / 16
@@ -178,12 +179,12 @@ struct GaugeGlyph: View {
             var arc = Path()
             arc.addArc(center: P(8, 11), radius: 5.5 * s,
                        startAngle: .degrees(180), endAngle: .degrees(360), clockwise: false)
-            ctx.stroke(arc, with: .color(color), style: StrokeStyle(lineWidth: stroke * s, lineCap: .round))
+            ctx.stroke(arc, with: .foreground, style: StrokeStyle(lineWidth: stroke * s, lineCap: .round))
             var needle = Path(); needle.move(to: P(8, 8.5)); needle.addLine(to: P(11, 6.1))
-            ctx.stroke(needle, with: .color(color), style: StrokeStyle(lineWidth: stroke * 1.05 * s, lineCap: .round))
+            ctx.stroke(needle, with: .foreground, style: StrokeStyle(lineWidth: stroke * 1.05 * s, lineCap: .round))
             let d = 1.2 * s
             let hub = Path(ellipseIn: CGRect(x: P(8, 8.6).x - d / 2, y: P(8, 8.6).y - d / 2, width: d, height: d))
-            ctx.fill(hub, with: .color(color))
+            ctx.fill(hub, with: .foreground)
         }
         .frame(width: size, height: size)
     }

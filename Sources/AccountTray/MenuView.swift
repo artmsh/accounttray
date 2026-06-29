@@ -8,20 +8,57 @@ import AccountTrayCore
 // handoff dismisses a menu-bar popover, so add/settings live in a window).
 
 private let ORDER: [ProviderID] = [.claude, .codex, .gemini, .deepseek]
+private let kHeaderH: CGFloat = 43.5 // top(9) + button(25) + bottom(9) + divider(0.5)
+
+private struct GroupsHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+/// Resizes the hosting window to a target size.
+/// Uses `viewDidMoveToWindow` to catch the first moment `self.window` is non-nil,
+/// then also fires on every SwiftUI update so height changes from PreferenceKey take effect.
+/// Pins contentMin/MaxSize to prevent NSHostingView auto-layout from fighting back.
+private class TrayResizer: NSView {
+    var targetSize: CGSize = .zero {
+        didSet { guard targetSize != oldValue else { return }; applySize() }
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        applySize()
+    }
+    private func applySize() {
+        guard targetSize.height > 0, let window else { return }
+        window.contentMinSize = targetSize
+        window.contentMaxSize = targetSize
+        window.setContentSize(targetSize)
+    }
+}
+
+private struct WindowHeightSetter: NSViewRepresentable {
+    var width: CGFloat
+    var height: CGFloat
+    func makeNSView(context: Context) -> TrayResizer { TrayResizer() }
+    func updateNSView(_ v: TrayResizer, context: Context) {
+        v.targetSize = CGSize(width: width, height: height)
+    }
+}
 
 struct MenuView: View {
     @ObservedObject var model: StatusModel
+    var onOpenPanel: (StatusModel.WindowMode) -> Void = { _ in }
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.openWindow) private var openWindow
+    @State private var groupsH: CGFloat = 120
 
     var body: some View {
         let t = Tokens(scheme)
+        let scrollH = min(groupsH, 480)
         ZStack {
             VStack(spacing: 0) {
                 header(t)
                 Rectangle().fill(t.hair).frame(height: 0.5)
                 ScrollView { groups(t) }
-                    .frame(maxHeight: 480)
+                    .frame(height: scrollH)
             }
             .frame(width: Tray.popWidth)
             .background(t.bg)
@@ -34,7 +71,8 @@ struct MenuView: View {
                     onConfirm: { model.confirmSwitch() })
             }
         }
-        .frame(width: Tray.popWidth)
+        .frame(width: Tray.popWidth, height: kHeaderH + scrollH)
+        .fixedSize(horizontal: false, vertical: true)
         .overlay(alignment: .bottom) {
             if let toast = model.toast {
                 TrayToast(message: toast.message, systemIcon: toast.icon, color: toast.color)
@@ -45,13 +83,15 @@ struct MenuView: View {
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: model.toast)
         .animation(.easeOut(duration: 0.16), value: model.confirmTarget)
+        .onPreferenceChange(GroupsHeightKey.self) { h in if h > 0 { groupsH = h } }
+        .background(WindowHeightSetter(width: Tray.popWidth, height: kHeaderH + scrollH))
     }
 
     // MARK: header / toolbar (prototype ListView ~165-173)
 
     private func header(_ t: Tokens) -> some View {
         HStack(spacing: 8) {
-            GaugeGlyph(size: 15, stroke: 1.6, color: t.text)
+            GaugeGlyph(size: 15, stroke: 1.6).foregroundStyle(t.text)
             Text("Quota").font(.system(size: 13, weight: .heavy)).foregroundStyle(t.text)
             Spacer(minLength: 8)
             HStack(spacing: 2) {
@@ -95,6 +135,9 @@ struct MenuView: View {
             }
             Color.clear.frame(height: 6)
         }
+        .background(GeometryReader { g in
+            Color.clear.preference(key: GroupsHeightKey.self, value: g.size.height)
+        })
     }
 
     private func groupHeader(_ t: Tokens, _ g: ProviderID) -> some View {
@@ -121,10 +164,7 @@ struct MenuView: View {
     // MARK: actions
 
     private func openPanel(_ mode: StatusModel.WindowMode) {
-        model.windowMode = mode
-        NSApp.setActivationPolicy(.regular)
-        openWindow(id: "settings")
-        NSApp.activate(ignoringOtherApps: true)
+        onOpenPanel(mode)
     }
 
     private func openManage(_ provider: ProviderID) {

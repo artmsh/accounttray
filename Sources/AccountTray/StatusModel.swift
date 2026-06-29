@@ -26,14 +26,14 @@ final class StatusModel: ObservableObject {
     private var prevUsed: [String: Double] = [:]  // "poolKey|window" → usedPercent, for reset detection
 
     private let pool = KeychainPool(store: AppEnv.secretStore)
-    private let writer = ActiveAccountWriter(secretStore: AppEnv.secretStore)
+    private let writer = ActiveAccountWriter(secretStore: AppEnv.nativeStore)
     private var timer: Timer?
 
     private lazy var providers: [ProviderID: any Provider] = [
         .claude: ClaudeProvider(), .codex: CodexProvider(),
         .gemini: GeminiProvider(), .deepseek: DeepSeekProvider(),
     ]
-    private lazy var detector = ActiveDetector(pool: pool, nativeStore: AppEnv.secretStore)
+    private lazy var detector = ActiveDetector(pool: pool, nativeStore: AppEnv.nativeStore)
 
     func start() {
         config = (try? AppConfig.load(from: AppEnv.configURL)) ?? AppConfig()

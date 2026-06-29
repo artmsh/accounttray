@@ -28,7 +28,7 @@ struct AppIconBadge: View {
                     .frame(height: 1)
             }
             .clipShape(RoundedRectangle(cornerRadius: r, style: .continuous))
-            .overlay(GaugeGlyph(size: size * 0.5, stroke: 1.5, color: .white))
+            .overlay(GaugeGlyph(size: size * 0.5, stroke: 1.5).foregroundStyle(.white))
             .frame(width: size, height: size)
             .shadow(color: Color(rgba: 20, 30, 80, 0.4), radius: 8, x: 0, y: 6)
     }

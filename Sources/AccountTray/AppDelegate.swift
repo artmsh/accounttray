@@ -1,0 +1,132 @@
+import AppKit
+import SwiftUI
+import Combine
+import AccountTrayCore
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    let model = StatusModel()
+    private var statusItem: NSStatusItem?
+    private var popover: NSPopover?
+    private var settingsController: NSWindowController?
+    private var glanceCancellable: AnyCancellable?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        model.start()
+        setupStatusItem()
+    }
+
+    private func setupStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        guard let button = statusItem?.button else { return }
+
+        button.image = gaugeImage()
+        button.imagePosition = .imageOnly
+        button.action = #selector(togglePopover)
+        button.target = self
+
+        glanceCancellable = model.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.updateButton(self.model.glance)
+            }
+
+        let pop = NSPopover()
+        pop.contentViewController = NSHostingController(
+            rootView: MenuView(model: model, onOpenPanel: { [weak self] mode in
+                self?.openSettings(mode: mode)
+            })
+        )
+        pop.behavior = .transient
+        pop.animates = false
+        popover = pop
+    }
+
+    private func updateButton(_ glance: (text: String, remaining: Double)?) {
+        guard let button = statusItem?.button else { return }
+        if let g = glance {
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
+                .foregroundColor: glanceNSColor(g.remaining),
+            ]
+            button.attributedTitle = NSAttributedString(string: " \(g.text)", attributes: attrs)
+            button.imagePosition = .imageLeading
+        } else {
+            button.attributedTitle = NSAttributedString(string: "")
+            button.imagePosition = .imageOnly
+        }
+    }
+
+    private func glanceNSColor(_ rem: Double) -> NSColor {
+        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        if isDark {
+            if rem < 0.15 { return NSColor(red: 1.00, green: 0.41, blue: 0.38, alpha: 1) }
+            if rem < 0.35 { return NSColor(red: 1.00, green: 0.70, blue: 0.25, alpha: 1) }
+            return NSColor(red: 0.20, green: 0.82, blue: 0.48, alpha: 1)
+        } else {
+            if rem < 0.15 { return NSColor(red: 0.75, green: 0.22, blue: 0.17, alpha: 1) }
+            if rem < 0.35 { return NSColor(red: 0.73, green: 0.47, blue: 0.05, alpha: 1) }
+            return NSColor(red: 0.11, green: 0.62, blue: 0.33, alpha: 1)
+        }
+    }
+
+    private func gaugeImage() -> NSImage {
+        let sz: CGFloat = 16
+        let img = NSImage(size: NSSize(width: sz, height: sz))
+        img.lockFocus()
+        let s: CGFloat = sz / 16
+        if let ctx = NSGraphicsContext.current?.cgContext {
+            ctx.setLineCap(.round)
+            NSColor.black.setStroke()
+            NSColor.black.setFill()
+            let lw = 1.6 * s
+            ctx.setLineWidth(lw)
+            let cx = 8 * s, cy = 5 * s, r = 5.5 * s
+            ctx.addArc(center: CGPoint(x: cx, y: cy), radius: r,
+                       startAngle: .pi, endAngle: 0, clockwise: true)
+            ctx.strokePath()
+            ctx.setLineWidth(lw * 1.05)
+            ctx.move(to: CGPoint(x: 8 * s, y: 7.5 * s))
+            ctx.addLine(to: CGPoint(x: 11 * s, y: 9.9 * s))
+            ctx.strokePath()
+            let d = 1.2 * s
+            ctx.fillEllipse(in: CGRect(x: cx - d / 2, y: 7.4 * s - d / 2, width: d, height: d))
+        }
+        img.unlockFocus()
+        img.isTemplate = true
+        return img
+    }
+
+    @objc private func togglePopover(_ sender: NSStatusBarButton) {
+        guard let pop = popover, let button = statusItem?.button else { return }
+        if pop.isShown {
+            pop.performClose(sender)
+        } else {
+            pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
+    }
+
+    func openSettings(mode: StatusModel.WindowMode) {
+        model.windowMode = mode
+        NSApp.setActivationPolicy(.regular)
+        if settingsController == nil {
+            let vc = NSHostingController(rootView: WindowPanel(model: model))
+            let window = NSWindow(contentViewController: vc)
+            window.title = "AccountTray Settings"
+            window.styleMask = [.titled, .closable]
+            window.delegate = self
+            settingsController = NSWindowController(window: window)
+        }
+        settingsController?.showWindow(nil)
+        settingsController?.window?.makeKeyAndOrderFront(nil)
+        if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+    }
+
+    nonisolated func windowWillClose(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            settingsController = nil
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
+}
