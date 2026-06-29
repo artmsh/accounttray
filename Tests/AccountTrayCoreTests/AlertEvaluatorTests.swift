@@ -1,0 +1,184 @@
+import Testing
+import Foundation
+@testable import AccountTrayCore
+
+private func metric(
+    _ provider: ProviderID = .claude,
+    pool: String = "claude:test@x",
+    metricId: String = "5h",
+    kind: AlertMetric.Kind
+) -> AlertMetric {
+    AlertMetric(
+        provider: provider, poolKey: pool, displayLabel: "test",
+        metricId: metricId, metricName: metricId, kind: kind
+    )
+}
+
+private let ev = AlertEvaluator()
+
+// MARK: - Claude/Codex (usedPercent 0–100)
+
+@Test func healthyToWarning() {
+    let m = metric(kind: .usedPercent(75, resetAt: nil))
+    let (state, events) = ev.evaluate([m], state: [:])
+    #expect(events.count == 1)
+    #expect(events[0].severity == .warning)
+    #expect(state[state.keys.first!] == .warned)
+}
+
+@Test func healthyToCritical() {
+    let m = metric(kind: .usedPercent(95, resetAt: nil))
+    let (_, events) = ev.evaluate([m], state: [:])
+    #expect(events.count == 1)
+    #expect(events[0].severity == .critical)
+}
+
+@Test func warningToCritical() {
+    let m = metric(kind: .usedPercent(95, resetAt: nil))
+    var priorState: AlertState = [:]
+    let (s1, _) = ev.evaluate([metric(kind: .usedPercent(75, resetAt: nil))], state: priorState)
+    priorState = s1
+    let (_, events) = ev.evaluate([m], state: priorState)
+    #expect(events.count == 1)
+    #expect(events[0].severity == .critical)
+}
+
+@Test func criticalToRecovered() {
+    let (s1, _) = ev.evaluate([metric(kind: .usedPercent(95, resetAt: nil))], state: [:])
+    let (_, events) = ev.evaluate([metric(kind: .usedPercent(5, resetAt: nil))], state: s1)
+    #expect(events.count == 1)
+    #expect(events[0].severity == .recovered)
+}
+
+@Test func warningToRecovered() {
+    let (s1, _) = ev.evaluate([metric(kind: .usedPercent(75, resetAt: nil))], state: [:])
+    let (_, events) = ev.evaluate([metric(kind: .usedPercent(5, resetAt: nil))], state: s1)
+    #expect(events.count == 1)
+    #expect(events[0].severity == .recovered)
+}
+
+@Test func noDuplicateWarning() {
+    let (s1, _) = ev.evaluate([metric(kind: .usedPercent(75, resetAt: nil))], state: [:])
+    let (_, events) = ev.evaluate([metric(kind: .usedPercent(80, resetAt: nil))], state: s1)
+    #expect(events.isEmpty)
+}
+
+@Test func noDuplicateCritical() {
+    let (s1, _) = ev.evaluate([metric(kind: .usedPercent(95, resetAt: nil))], state: [:])
+    let (_, events) = ev.evaluate([metric(kind: .usedPercent(99, resetAt: nil))], state: s1)
+    #expect(events.isEmpty)
+}
+
+@Test func noDowngradeFromCriticalToWarned() {
+    let (s1, _) = ev.evaluate([metric(kind: .usedPercent(95, resetAt: nil))], state: [:])
+    let (s2, events) = ev.evaluate([metric(kind: .usedPercent(75, resetAt: nil))], state: s1)
+    #expect(events.isEmpty)
+    #expect(s2.values.first == .critical)
+}
+
+@Test func intermediateZoneMaintainsPrior() {
+    // 50% is intermediate (not healthy, not warning) — no state change from healthy
+    let (s1, events1) = ev.evaluate([metric(kind: .usedPercent(50, resetAt: nil))], state: [:])
+    #expect(events1.isEmpty)
+    #expect(s1.values.first == .healthy || s1.values.isEmpty)
+}
+
+@Test func rearmsAfterRecovery() {
+    let (s1, _) = ev.evaluate([metric(kind: .usedPercent(75, resetAt: nil))], state: [:])
+    let (s2, _) = ev.evaluate([metric(kind: .usedPercent(5, resetAt: nil))], state: s1)
+    let (_, events) = ev.evaluate([metric(kind: .usedPercent(75, resetAt: nil))], state: s2)
+    #expect(events.count == 1)
+    #expect(events[0].severity == .warning)
+}
+
+@Test func independentStatePerAccount() {
+    let m1 = metric(pool: "claude:a@x", kind: .usedPercent(95, resetAt: nil))
+    let m2 = metric(pool: "claude:b@x", kind: .usedPercent(50, resetAt: nil))
+    let (_, events) = ev.evaluate([m1, m2], state: [:])
+    #expect(events.count == 1)
+    #expect(events[0].metric.poolKey == "claude:a@x")
+}
+
+@Test func prunesStaleKeys() {
+    let m = metric(kind: .usedPercent(75, resetAt: nil))
+    let (s1, _) = ev.evaluate([m], state: [:])
+    #expect(!s1.isEmpty)
+    let (s2, _) = ev.evaluate([], state: s1)
+    #expect(s2.isEmpty)
+}
+
+// MARK: - Gemini (remainingFraction 0–1)
+
+@Test func geminiWarning() {
+    let m = metric(.gemini, pool: "gemini:g@x", metricId: "gemini-1.5-pro",
+                   kind: .remainingFraction(0.25, resetAt: nil))
+    let (_, events) = ev.evaluate([m], state: [:])
+    #expect(events.count == 1)
+    #expect(events[0].severity == .warning)
+}
+
+@Test func geminiCritical() {
+    let m = metric(.gemini, pool: "gemini:g@x", metricId: "gemini-1.5-pro",
+                   kind: .remainingFraction(0.08, resetAt: nil))
+    let (_, events) = ev.evaluate([m], state: [:])
+    #expect(events.count == 1)
+    #expect(events[0].severity == .critical)
+}
+
+@Test func geminiRecovery() {
+    let m = metric(.gemini, pool: "gemini:g@x", metricId: "gemini-1.5-pro",
+                   kind: .remainingFraction(0.08, resetAt: nil))
+    let (s1, _) = ev.evaluate([m], state: [:])
+    let m2 = metric(.gemini, pool: "gemini:g@x", metricId: "gemini-1.5-pro",
+                    kind: .remainingFraction(0.95, resetAt: nil))
+    let (_, events) = ev.evaluate([m2], state: s1)
+    #expect(events.count == 1)
+    #expect(events[0].severity == .recovered)
+}
+
+@Test func geminiNoDowngradeFromCriticalToWarned() {
+    let m = metric(.gemini, pool: "gemini:g@x", metricId: "gemini-1.5-pro",
+                   kind: .remainingFraction(0.08, resetAt: nil))
+    let (s1, _) = ev.evaluate([m], state: [:])
+    let m2 = metric(.gemini, pool: "gemini:g@x", metricId: "gemini-1.5-pro",
+                    kind: .remainingFraction(0.20, resetAt: nil))
+    let (s2, events) = ev.evaluate([m2], state: s1)
+    #expect(events.isEmpty)
+    #expect(s2.values.first == .critical)
+}
+
+// MARK: - DeepSeek (balance Decimal)
+
+@Test func deepseekCriticalAtZero() {
+    let m = metric(.deepseek, pool: "deepseek:d@x", metricId: "USD",
+                   kind: .balance(Decimal(0)))
+    let (_, events) = ev.evaluate([m], state: [:])
+    #expect(events.count == 1)
+    #expect(events[0].severity == .critical)
+}
+
+@Test func deepseekCriticalNegative() {
+    let m = metric(.deepseek, pool: "deepseek:d@x", metricId: "USD",
+                   kind: .balance(Decimal(-0.01)))
+    let (_, events) = ev.evaluate([m], state: [:])
+    #expect(events.count == 1)
+    #expect(events[0].severity == .critical)
+}
+
+@Test func deepseekHealthyPositive() {
+    let m = metric(.deepseek, pool: "deepseek:d@x", metricId: "USD",
+                   kind: .balance(Decimal(5)))
+    let (_, events) = ev.evaluate([m], state: [:])
+    #expect(events.isEmpty)
+}
+
+@Test func deepseekRecovery() {
+    let m0 = metric(.deepseek, pool: "deepseek:d@x", metricId: "USD",
+                    kind: .balance(Decimal(0)))
+    let (s1, _) = ev.evaluate([m0], state: [:])
+    let m1 = metric(.deepseek, pool: "deepseek:d@x", metricId: "USD",
+                    kind: .balance(Decimal(10)))
+    let (_, events) = ev.evaluate([m1], state: s1)
+    #expect(events.count == 1)
+    #expect(events[0].severity == .recovered)
+}

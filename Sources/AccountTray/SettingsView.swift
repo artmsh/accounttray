@@ -67,6 +67,9 @@ struct SettingsView: View {
 
                     LaunchAtLoginToggle().padding(.horizontal, 14).padding(.top, 12)
 
+                    sectionLabel("QUOTA ALERTS")
+                    quotaAlertsSection(t)
+
                     Text("AccountTray v\(Self.appVersion)")
                         .font(.system(size: 10.5)).foregroundStyle(t.text3)
                         .padding(.horizontal, 14).padding(.top, 16)
@@ -78,7 +81,10 @@ struct SettingsView: View {
         .frame(width: Tray.popWidth)
         .background(t.bg)
         .background(.ultraThinMaterial)
-        .onAppear { interval = Double(model.config.refreshIntervalSec) }
+        .onAppear {
+            interval = Double(model.config.refreshIntervalSec)
+            model.refreshNotifAuthStatus()
+        }
     }
 
     /// Single-integer build version stamped into the bundle (VERSION file); "dev" when run unbundled.
@@ -104,6 +110,41 @@ struct SettingsView: View {
             .font(.system(size: 10.5, weight: .bold)).tracking(0.6)
             .foregroundStyle(Tokens(scheme).text3)
             .padding(.init(top: 14, leading: 14, bottom: 8, trailing: 14))
+    }
+
+    @ViewBuilder
+    private func quotaAlertsSection(_ t: Tokens) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: Binding(
+                get: { model.config.alertsEnabled },
+                set: { model.config.alertsEnabled = $0; model.persist() }
+            )) {
+                Text("Quota alerts").font(.system(size: 12.5)).foregroundStyle(t.text)
+            }
+            .toggleStyle(.switch)
+
+            switch model.notifAuthStatus {
+            case .allowed:
+                Label("Notifications allowed", systemImage: "checkmark.circle")
+                    .font(.system(size: 11)).foregroundStyle(t.text3)
+            case .denied:
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Notifications blocked in System Settings", systemImage: "xmark.circle")
+                        .font(.system(size: 11)).foregroundStyle(t.amber)
+                    Button("Open Notification Settings") {
+                        NSWorkspace.shared.open(
+                            URL(string: "x-apple.systempreferences:com.apple.preference.notifications")!)
+                    }
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(t.accent)
+                    .buttonStyle(.plain)
+                }
+            case .notRequested:
+                Label("Permission requested on first alert", systemImage: "bell.badge")
+                    .font(.system(size: 11)).foregroundStyle(t.text3)
+            }
+        }
+        .padding(.horizontal, 14)
     }
 
     @ViewBuilder

@@ -22,11 +22,14 @@ final class StatusModel: ObservableObject {
     }
     enum WindowMode: Equatable { case settings, add }
 
+    @Published var notifAuthStatus: NotifAuthStatus = .notRequested
+
     private var toastTask: Task<Void, Never>?
     private var prevUsed: [String: Double] = [:]  // "poolKey|window" → usedPercent, for reset detection
 
     private let pool = KeychainPool(store: AppEnv.secretStore)
     private let writer = ActiveAccountWriter(secretStore: AppEnv.nativeStore)
+    private let alertCoordinator = AlertCoordinator(delivery: SystemNotificationDelivery.shared)
     private var timer: Timer?
 
     private lazy var providers: [ProviderID: any Provider] = [
@@ -83,6 +86,11 @@ final class StatusModel: ObservableObject {
         self.activeByProvider = active
         self.lastRefresh = Date()
         detectResets(results)   // bell toast when a busy window has just reset (quota freed)
+        await alertCoordinator.process(results: results, alertsEnabled: config.alertsEnabled)
+    }
+
+    func refreshNotifAuthStatus() {
+        Task { notifAuthStatus = await alertCoordinator.delivery.authorizationStatus() }
     }
 
     func isActive(_ a: Account) -> Bool { activeByProvider[a.provider] == a.email }

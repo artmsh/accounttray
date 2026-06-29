@@ -1,0 +1,69 @@
+import Foundation
+
+public enum MetricLevel: String, Codable, Sendable, Equatable {
+    case healthy, warned, critical
+}
+
+public typealias AlertState = [String: MetricLevel]
+
+extension AlertState {
+    func key(for m: AlertMetric) -> String {
+        "\(m.provider.rawValue)\u{0}\(m.poolKey)\u{0}\(m.metricId)"
+    }
+    func level(for m: AlertMetric) -> MetricLevel { self[key(for: m)] ?? .healthy }
+    mutating func setLevel(_ lv: MetricLevel, for m: AlertMetric) { self[key(for: m)] = lv }
+}
+
+public struct AlertEvaluator: Sendable {
+    public init() {}
+
+    public func evaluate(
+        _ metrics: [AlertMetric], state: AlertState
+    ) -> (state: AlertState, events: [AlertEvent]) {
+        var next = state
+        var events: [AlertEvent] = []
+        var seen = Set<String>()
+
+        for m in metrics {
+            seen.insert(next.key(for: m))
+            let prior = next.level(for: m)
+            let (lv, ev) = transition(m: m, prior: prior)
+            next.setLevel(lv, for: m)
+            if let e = ev { events.append(e) }
+        }
+
+        for k in next.keys where !seen.contains(k) { next.removeValue(forKey: k) }
+        return (next, events)
+    }
+
+    private func targetLevel(kind: AlertMetric.Kind, prior: MetricLevel) -> MetricLevel {
+        switch kind {
+        case .usedPercent(let pct, _):
+            if pct >= 90 { return .critical }
+            if pct >= 70 { return prior == .critical ? .critical : .warned }
+            if pct <= 10 { return .healthy }
+            return prior
+
+        case .remainingFraction(let frac, _):
+            if frac <= 0.10 { return .critical }
+            if frac <= 0.30 { return prior == .critical ? .critical : .warned }
+            if frac >= 0.90 { return .healthy }
+            return prior
+
+        case .balance(let bal):
+            return bal <= 0 ? .critical : .healthy
+        }
+    }
+
+    private func transition(m: AlertMetric, prior: MetricLevel) -> (MetricLevel, AlertEvent?) {
+        let next = targetLevel(kind: m.kind, prior: prior)
+        switch (prior, next) {
+        case (.healthy, .warned):    return (.warned,   AlertEvent(metric: m, severity: .warning))
+        case (.healthy, .critical):  return (.critical, AlertEvent(metric: m, severity: .critical))
+        case (.warned,  .critical):  return (.critical, AlertEvent(metric: m, severity: .critical))
+        case (.warned,  .healthy),
+             (.critical, .healthy):  return (.healthy,  AlertEvent(metric: m, severity: .recovered))
+        default:                     return (next, nil)
+        }
+    }
+}

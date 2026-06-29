@@ -1,10 +1,24 @@
 import Foundation
 
-public struct AppConfig: Codable, Sendable {
+public struct AppConfig: Sendable {
     public var refreshIntervalSec: Int
     public var accounts: [Account]
-    public init(refreshIntervalSec: Int = 300, accounts: [Account] = []) {
+    public var alertsEnabled: Bool
+    public init(refreshIntervalSec: Int = 300, accounts: [Account] = [], alertsEnabled: Bool = true) {
         self.refreshIntervalSec = refreshIntervalSec; self.accounts = accounts
+        self.alertsEnabled = alertsEnabled
+    }
+}
+
+extension AppConfig: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case refreshIntervalSec, accounts, alertsEnabled
+    }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        refreshIntervalSec = try c.decode(Int.self, forKey: .refreshIntervalSec)
+        accounts = try c.decode([Account].self, forKey: .accounts)
+        alertsEnabled = try c.decodeIfPresent(Bool.self, forKey: .alertsEnabled) ?? true
     }
 
     public static var defaultURL: URL {

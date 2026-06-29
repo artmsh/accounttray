@@ -1,0 +1,214 @@
+import Testing
+import Foundation
+@testable import AccountTrayCore
+
+// MARK: - Fake delivery
+
+final class FakeDelivery: NotificationDelivery, @unchecked Sendable {
+    var stubStatus: NotifAuthStatus = .allowed
+    var authRequested = false
+    var authGranted = true
+    var posted: [(title: String, body: String)] = []
+
+    func authorizationStatus() async -> NotifAuthStatus { stubStatus }
+
+    func requestAuthorization() async -> Bool {
+        authRequested = true
+        if authGranted { stubStatus = .allowed }
+        return authGranted
+    }
+
+    func post(title: String, body: String) async {
+        posted.append((title, body))
+    }
+}
+
+// MARK: - Helpers
+
+private func acc(_ provider: ProviderID, _ email: String) -> Account {
+    Account(provider: provider, email: email)
+}
+
+private func report(windows: [Window] = [], buckets: [Bucket] = [], balance: [BalanceLine] = []) -> UsageReport {
+    UsageReport(windows: windows, buckets: buckets, balance: balance)
+}
+
+private func window(_ label: String, usedPct: Double, resetsAt: Date? = nil) -> Window {
+    Window(label: label, usedPercent: usedPct, resetsAt: resetsAt)
+}
+
+private func bucket(_ model: String, remaining: Double?, resetsAt: Date? = nil) -> Bucket {
+    Bucket(model: model, remainingFraction: remaining, resetsAt: resetsAt, tokenType: nil)
+}
+
+private func balance(_ currency: String, _ total: Decimal) -> BalanceLine {
+    BalanceLine(currency: currency, total: total, granted: 0, toppedUp: 0)
+}
+
+private func makeCoordinator(delivery: FakeDelivery, url: URL? = nil) -> AlertCoordinator {
+    let store = AlertStateStore(url: url ?? FileManager.default
+        .temporaryDirectory
+        .appendingPathComponent("at-test-\(UUID().uuidString).json"))
+    return AlertCoordinator(store: store, delivery: delivery)
+}
+
+// MARK: - Tests
+
+@Test func failedReportPreservesState() async {
+    let delivery = FakeDelivery()
+    let coord = makeCoordinator(delivery: delivery)
+    let a = acc(.claude, "a@x")
+    let results: [Account: Result<UsageReport, Error>] = [a: .failure(NSError(domain: "test", code: 1))]
+    await coord.process(results: results, alertsEnabled: true)
+    #expect(delivery.posted.isEmpty)
+}
+
+@Test func disabledAlertsDoNotDeliver() async {
+    let delivery = FakeDelivery()
+    let coord = makeCoordinator(delivery: delivery)
+    let a = acc(.claude, "a@x")
+    let results: [Account: Result<UsageReport, Error>] = [a: .success(report(windows: [window("5h", usedPct: 95)]))]
+    await coord.process(results: results, alertsEnabled: false)
+    #expect(delivery.posted.isEmpty)
+}
+
+@Test func claudeWarningDelivered() async {
+    let delivery = FakeDelivery()
+    let coord = makeCoordinator(delivery: delivery)
+    let a = acc(.claude, "a@x")
+    let results: [Account: Result<UsageReport, Error>] = [a: .success(report(windows: [window("5h", usedPct: 75)]))]
+    await coord.process(results: results, alertsEnabled: true)
+    #expect(delivery.posted.count == 1)
+    #expect(delivery.posted[0].title.contains("Claude Code"))
+    #expect(delivery.posted[0].body.contains("75%"))
+}
+
+@Test func claudeCriticalDelivered() async {
+    let delivery = FakeDelivery()
+    let coord = makeCoordinator(delivery: delivery)
+    let a = acc(.claude, "a@x")
+    let results: [Account: Result<UsageReport, Error>] = [a: .success(report(windows: [window("5h", usedPct: 92)]))]
+    await coord.process(results: results, alertsEnabled: true)
+    #expect(delivery.posted.count == 1)
+    #expect(delivery.posted[0].body.contains("critical"))
+}
+
+@Test func separateAccountsGetSeparateNotifications() async {
+    let delivery = FakeDelivery()
+    let coord = makeCoordinator(delivery: delivery)
+    let a1 = acc(.claude, "a@x")
+    let a2 = acc(.claude, "b@x")
+    let results: [Account: Result<UsageReport, Error>] = [
+        a1: .success(report(windows: [window("5h", usedPct: 95)])),
+        a2: .success(report(windows: [window("5h", usedPct: 95)])),
+    ]
+    await coord.process(results: results, alertsEnabled: true)
+    #expect(delivery.posted.count == 2)
+}
+
+@Test func geminiGroupedByAccount() async {
+    let delivery = FakeDelivery()
+    let coord = makeCoordinator(delivery: delivery)
+    let a = acc(.gemini, "g@x")
+    let results: [Account: Result<UsageReport, Error>] = [a: .success(report(buckets: [
+        bucket("gemini-1.5-pro", remaining: 0.08),
+        bucket("gemini-flash", remaining: 0.08),
+    ]))]
+    await coord.process(results: results, alertsEnabled: true)
+    #expect(delivery.posted.count == 1)
+    #expect(delivery.posted[0].body.contains("2 model quotas"))
+}
+
+@Test func mixedSeveritiesGetSeparateNotifications() async {
+    let delivery = FakeDelivery()
+    let coord = makeCoordinator(delivery: delivery)
+    let a = acc(.claude, "a@x")
+    let results: [Account: Result<UsageReport, Error>] = [a: .success(report(windows: [
+        window("5h", usedPct: 75),
+        window("1h", usedPct: 95),
+    ]))]
+    await coord.process(results: results, alertsEnabled: true)
+    // warning group + critical group → 2 notifications
+    #expect(delivery.posted.count == 2)
+}
+
+@Test func conflictingResetTimesOmitted() async {
+    let delivery = FakeDelivery()
+    let coord = makeCoordinator(delivery: delivery)
+    let a = acc(.claude, "a@x")
+    let t1 = Date(timeIntervalSinceNow: 3600)
+    let t2 = Date(timeIntervalSinceNow: 7200)
+    let results: [Account: Result<UsageReport, Error>] = [a: .success(report(windows: [
+        window("5h", usedPct: 75, resetsAt: t1),
+        window("1h", usedPct: 75, resetsAt: t2),
+    ]))]
+    await coord.process(results: results, alertsEnabled: true)
+    // Body must not contain "resets" when reset times differ
+    let body = delivery.posted.first?.body ?? ""
+    #expect(!body.contains("resets"))
+}
+
+@Test func authNotRequestedForRecoveryOnly() async {
+    let delivery = FakeDelivery()
+    delivery.stubStatus = .notRequested
+    let coord = makeCoordinator(delivery: delivery)
+    // Seed state: put metric into warned state
+    let a = acc(.claude, "a@x")
+    let warnResults: [Account: Result<UsageReport, Error>] = [a: .success(report(windows: [window("5h", usedPct: 75)]))]
+    delivery.stubStatus = .allowed   // let the warning through
+    await coord.process(results: warnResults, alertsEnabled: true)
+    delivery.posted.removeAll()
+    // Now recover — simulate status going back to notRequested
+    delivery.stubStatus = .notRequested
+    let recoverResults: [Account: Result<UsageReport, Error>] = [a: .success(report(windows: [window("5h", usedPct: 5)]))]
+    await coord.process(results: recoverResults, alertsEnabled: true)
+    #expect(!delivery.authRequested)
+    #expect(delivery.posted.isEmpty)
+}
+
+@Test func authRequestedOnFirstSevereEvent() async {
+    let delivery = FakeDelivery()
+    delivery.stubStatus = .notRequested
+    let coord = makeCoordinator(delivery: delivery)
+    let a = acc(.claude, "a@x")
+    let results: [Account: Result<UsageReport, Error>] = [a: .success(report(windows: [window("5h", usedPct: 95)]))]
+    await coord.process(results: results, alertsEnabled: true)
+    #expect(delivery.authRequested)
+    #expect(delivery.posted.count == 1)
+}
+
+@Test func authDeniedSkipsDelivery() async {
+    let delivery = FakeDelivery()
+    delivery.stubStatus = .denied
+    let coord = makeCoordinator(delivery: delivery)
+    let a = acc(.claude, "a@x")
+    let results: [Account: Result<UsageReport, Error>] = [a: .success(report(windows: [window("5h", usedPct: 95)]))]
+    await coord.process(results: results, alertsEnabled: true)
+    #expect(delivery.posted.isEmpty)
+}
+
+@Test func deepseekCriticalDelivered() async {
+    let delivery = FakeDelivery()
+    let coord = makeCoordinator(delivery: delivery)
+    let a = acc(.deepseek, "d@x")
+    let results: [Account: Result<UsageReport, Error>] = [a: .success(report(balance: [balance("USD", Decimal(0))]))]
+    await coord.process(results: results, alertsEnabled: true)
+    #expect(delivery.posted.count == 1)
+    #expect(delivery.posted[0].body.contains("depleted"))
+}
+
+@Test func notificationsOrderedDeterministically() async {
+    let delivery = FakeDelivery()
+    let coord = makeCoordinator(delivery: delivery)
+    // Two accounts — titles should come out sorted
+    let a1 = Account(provider: .claude, email: "zzz@x")
+    let a2 = Account(provider: .claude, email: "aaa@x")
+    let results: [Account: Result<UsageReport, Error>] = [
+        a1: .success(report(windows: [window("5h", usedPct: 95)])),
+        a2: .success(report(windows: [window("5h", usedPct: 95)])),
+    ]
+    await coord.process(results: results, alertsEnabled: true)
+    #expect(delivery.posted.count == 2)
+    let titles = delivery.posted.map(\.title)
+    #expect(titles == titles.sorted())
+}
