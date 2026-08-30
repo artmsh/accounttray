@@ -104,6 +104,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             pop.performClose(sender)
         } else {
             pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            // Without this, the popover's window isn't key yet when it first appears (this is an
+            // accessory/LSUIElement app), so the *first* real click inside it — e.g. tapping "+"
+            // — is consumed activating the window instead of being delivered to SwiftUI as a tap.
+            NSApp.activate(ignoringOtherApps: true)
+            pop.contentViewController?.view.window?.makeKey()
         }
     }
 
@@ -116,6 +121,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             window.title = "AccountTray Settings"
             window.styleMask = [.titled, .closable]
             window.delegate = self
+            // Stop NSHostingController's automatic content-driven window resize: it re-invokes
+            // windowDidLayout -> updateAnimatedWindowSize -> setFrame on every SwiftUI relayout,
+            // and on a non-resizable window that can recurse past AppKit's re-entrancy budget and
+            // crash with "already had more Update Constraints in Window passes than there are
+            // views in the window" on first show. We size the window ourselves instead.
+            vc.sizingOptions = []
+            let fixedSize = NSSize(width: Tray.popWidth, height: 440)
+            window.contentMinSize = fixedSize
+            window.contentMaxSize = fixedSize
+            window.setContentSize(fixedSize)
             settingsController = NSWindowController(window: window)
         }
         settingsController?.showWindow(nil)
