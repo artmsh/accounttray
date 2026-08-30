@@ -15,3 +15,5 @@ DerivedData/
 # macOS
 .DS_Store
 .claude
+*.p12
+*.p8
