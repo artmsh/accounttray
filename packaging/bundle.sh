@@ -13,5 +13,8 @@ VER="$(cat VERSION 2>/dev/null || echo 1)"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VER" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VER" "$APP/Contents/Info.plist"
 
-codesign -s - --force --options runtime "$APP"
-echo "built $APP (v$VER)"
+# CODESIGN_IDENTITY: "-" (ad-hoc, default, local dev) or a "Developer ID
+# Application: NAME (TEAMID)" identity for notarizable, distributable builds.
+IDENTITY="${CODESIGN_IDENTITY:--}"
+codesign -s "$IDENTITY" --force --options runtime --timestamp "$APP"
+echo "built $APP (v$VER, signed: $IDENTITY)"

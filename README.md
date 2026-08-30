@@ -40,7 +40,8 @@ without a token yet read as "unavailable":
 Grab the latest `.dmg` or `.zip` from [**Releases**](https://github.com/corevector-dev/accounttray/releases/latest),
 move `AccountTray.app` to `/Applications`, and launch it — it lives in the menu bar (no Dock icon).
 
-> The app is **ad-hoc signed**. On first launch, right-click → Open (or allow it in
+> Releases are **ad-hoc signed** until Developer ID signing is set up (see
+> `docs/DISTRIBUTION.md`). On first launch, right-click → Open (or allow it in
 > System Settings → Privacy & Security). A Developer-ID signature makes Keychain access and
 > launch-at-login prompt-free; ad-hoc builds re-prompt for Keychain access after each update.
 
@@ -84,7 +85,8 @@ previous `v*` tag, and publishes `v<VERSION>`. Minor changes ride along into the
 ```sh
 swift build           # build
 swift test            # 47 unit tests (Core + app logic)
-./packaging/bundle.sh # build + version-stamp + ad-hoc sign AccountTray.app
+./packaging/bundle.sh # build + version-stamp + sign AccountTray.app (ad-hoc by default)
+./packaging/notarize.sh # notarize + staple a Developer-ID-signed AccountTray.app (see docs/DISTRIBUTION.md)
 
 # UI end-to-end test (needs an interactive automation session — local only, not in CI):
 xcodegen generate
