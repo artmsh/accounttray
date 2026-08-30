@@ -12,7 +12,11 @@ public final class LoopbackServer: @unchecked Sendable {
     private var continuation: CheckedContinuation<Callback, Error>?
     private let lock = NSLock()
 
-    public init(path: String) throws {
+    /// - Parameter port: 0 picks an OS-assigned ephemeral port (Gemini — no fixed redirect_uri
+    ///   requirement). Codex's OAuth client only allow-lists `http://localhost:1455/callback`
+    ///   (same as the official Codex CLI), so its caller must pass `1455` explicitly — any other
+    ///   port is rejected by `auth.openai.com` with `invalid_authorize_request`.
+    public init(path: String, port: Int = 0) throws {
         self.path = path
         let sock = socket(AF_INET, SOCK_STREAM, 0)
         guard sock >= 0 else { throw LoopbackError.bindFailed }
@@ -20,7 +24,7 @@ public final class LoopbackServer: @unchecked Sendable {
         setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
         var addr = sockaddr_in()
         addr.sin_family = UInt8(AF_INET)
-        addr.sin_port = 0
+        addr.sin_port = UInt16(port).bigEndian
         addr.sin_addr.s_addr = INADDR_LOOPBACK.bigEndian
         let bindResult = withUnsafeMutablePointer(to: &addr) { ptr in
             ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {

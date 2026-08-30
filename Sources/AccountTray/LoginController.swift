@@ -40,7 +40,7 @@ final class LoginController {
 
     /// Codex: loopback PKCE.
     func loginCodex(email: String) async throws {
-        let server = try LoopbackServer(path: "/callback")
+        let server = try LoopbackServer(path: "/callback", port: 1455)
         let verifier = PKCE.verifier(); let state = PKCE.state()
         NSWorkspace.shared.open(OAuthBuilders.codexAuthorize(challenge: PKCE.challenge(verifier), state: state, port: server.port))
         let cb = try await server.waitForCallback(timeout: 180)
