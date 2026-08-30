@@ -40,12 +40,12 @@ final class LoginController {
 
     /// Codex: loopback PKCE.
     func loginCodex(email: String) async throws {
-        let server = try LoopbackServer(path: "/callback", port: 1455)
+        let server = try LoopbackServer(path: "/auth/callback", port: 1455)
         let verifier = PKCE.verifier(); let state = PKCE.state()
         NSWorkspace.shared.open(OAuthBuilders.codexAuthorize(challenge: PKCE.challenge(verifier), state: state, port: server.port))
         let cb = try await server.waitForCallback(timeout: 180)
         guard let code = cb.code, cb.state == state else { throw LoginError.cancelled }
-        let form = "grant_type=authorization_code&client_id=\(OAuthBuilders.codexClientID)&code=\(code)&redirect_uri=http://localhost:\(server.port)/callback&code_verifier=\(verifier)"
+        let form = "grant_type=authorization_code&client_id=\(OAuthBuilders.codexClientID)&code=\(code)&redirect_uri=http://localhost:\(server.port)/auth/callback&code_verifier=\(verifier)"
         let req = HTTPRequest(method: "POST", url: URL(string: "https://auth.openai.com/oauth/token")!,
                               headers: ["Content-Type": "application/x-www-form-urlencoded"], body: Data(form.utf8))
         let (data, status) = try await http.send(req)

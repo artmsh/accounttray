@@ -49,7 +49,7 @@ public enum OAuthBuilders {
         c.queryItems = [
             .init(name: "response_type", value: "code"),
             .init(name: "client_id", value: codexClientID),
-            .init(name: "redirect_uri", value: "http://localhost:\(port)/callback"),
+            .init(name: "redirect_uri", value: "http://localhost:\(port)/auth/callback"),
             .init(name: "scope", value: "openid profile email offline_access"),
             .init(name: "code_challenge", value: challenge),
             .init(name: "code_challenge_method", value: "S256"),

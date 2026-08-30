@@ -13,7 +13,7 @@ public final class LoopbackServer: @unchecked Sendable {
     private let lock = NSLock()
 
     /// - Parameter port: 0 picks an OS-assigned ephemeral port (Gemini — no fixed redirect_uri
-    ///   requirement). Codex's OAuth client only allow-lists `http://localhost:1455/callback`
+    ///   requirement). Codex's OAuth client only allow-lists `http://localhost:1455/auth/callback`
     ///   (same as the official Codex CLI), so its caller must pass `1455` explicitly — any other
     ///   port is rejected by `auth.openai.com` with `invalid_authorize_request`.
     public init(path: String, port: Int = 0) throws {

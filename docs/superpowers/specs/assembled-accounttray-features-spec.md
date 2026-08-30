@@ -43,7 +43,7 @@ User taps **Switch** on a card.
 ### OAuth login / credential capture
 Three strategies (all use `NSWorkspace.shared.open` + `URLSession` token exchange):
 1. **Manual-code PKCE** (Claude): open browser → user pastes `code#state` from callback page. Accept `code#state` (split on `#`, verify `state`) or bare `code`. Token exchange: POST `https://platform.claude.com/v1/oauth/token`, header `anthropic-beta: oauth-2025-04-20`. Refresh only within ~60s of expiry (rate-limited endpoint).
-2. **Loopback PKCE** (Codex, port 1455, path `/callback`; Gemini, any ephemeral port, path `/oauth2callback`): `NWListener` on `127.0.0.1`. Codex uses PKCE S256; Gemini omits PKCE (matches CLI).
+2. **Loopback PKCE** (Codex, fixed port 1455 — matches the client's redirect_uri allow-list, path `/auth/callback`; Gemini, any ephemeral port, path `/oauth2callback`): raw BSD socket on `127.0.0.1` (`NWListener` needs a network entitlement SwiftPM test builds don't have — see `LoopbackServer`). Codex uses PKCE S256; Gemini omits PKCE (matches CLI).
 3. **API-key paste** (DeepSeek): sheet input, validated by `/user/balance` probe.
 
 PKCE: `code_verifier = hex(32 bytes)`, `code_challenge = base64url(SHA256(verifier))` via CryptoKit; `state = hex(16 bytes)`.
