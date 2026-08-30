@@ -16,7 +16,7 @@ public struct UsageCoordinator: Sendable {
                     guard let provider = providers[acc.provider], let cred = credentialFor(acc) else {
                         return (acc, .failure(CoordinatorError.noCredential))
                     }
-                    do { return (acc, .success(try await provider.fetchUsage(cred))) }
+                    do { return (acc, .success(try await provider.fetchUsage(cred, account: acc))) }
                     catch { return (acc, .failure(error)) }
                 }
             }

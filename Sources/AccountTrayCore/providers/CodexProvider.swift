@@ -9,7 +9,7 @@ public struct CodexProvider: Provider {
         self.usageStore = usageStore; self.authURL = authURL
     }
 
-    public func fetchUsage(_ cred: Credential) async throws -> UsageReport {
+    public func fetchUsage(_ cred: Credential, account _: Account) async throws -> UsageReport {
         guard case let .codex(c) = cred else { return UsageReport() }
         let plan = (JWT.openAIAuth(c.idToken)?["chatgpt_plan_type"] as? String)?.capitalized
         let windows = (try? usageStore.latestWindows()) ?? []

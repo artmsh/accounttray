@@ -5,7 +5,7 @@ public struct GeminiProvider: Provider {
     let http: HTTPClient
     public init(http: HTTPClient = URLSessionHTTPClient()) { self.http = http }
 
-    public func fetchUsage(_ cred: Credential) async throws -> UsageReport {
+    public func fetchUsage(_ cred: Credential, account: Account) async throws -> UsageReport {
         guard case let .gemini(c) = cred else { return UsageReport() }
         let h = ["Authorization": "Bearer \(c.accessToken)", "Content-Type": "application/json"]
         let (lData, _) = try await http.send(HTTPRequest(method: "POST",
@@ -21,7 +21,30 @@ public struct GeminiProvider: Provider {
             if status == 200 { buckets = (try? GeminiQuotaParser.parseQuota(qData)) ?? [] }
             // 403 (enterprise/Workspace) → leave buckets empty, show tier only.
         }
-        return UsageReport(plan: load.tier, buckets: buckets)
+        let staticLimits = await fetchStaticLimits(project: account.gcpProject, headers: h)
+        return UsageReport(plan: load.tier, buckets: buckets, staticLimits: staticLimits)
+    }
+
+    /// Optional secondary panel: GCP-project static RPM/RPD/TPM/TPD ceilings,
+    /// gated on `account.gcpProject`. Best-effort — any failure (missing
+    /// project, 403 from a missing `roles/serviceusage.serviceUsageConsumer`,
+    /// network error) yields no static limits, not a failed fetch.
+    private func fetchStaticLimits(project: String?, headers: [String: String]) async -> [StaticLimit] {
+        guard let project, !project.isEmpty else { return [] }
+        var allMetrics: [[String: Any]] = []
+        var pageToken: String?
+        repeat {
+            var url = "https://serviceusage.googleapis.com/v1beta1/projects/\(project)" +
+                "/services/generativelanguage.googleapis.com/consumerQuotaMetrics?view=FULL"
+            if let pageToken { url += "&pageToken=\(pageToken)" }
+            guard let reqURL = URL(string: url),
+                  let (data, status) = try? await http.send(HTTPRequest(method: "GET", url: reqURL, headers: headers)),
+                  status == 200
+            else { return [] }
+            allMetrics += GeminiServiceUsageParser.parseMetrics(data)
+            pageToken = GeminiServiceUsageParser.nextPageToken(data)
+        } while pageToken != nil
+        return GeminiServiceUsageParser.parseMetrics(allMetrics)
     }
 
     public func currentActiveEmail() -> String? {

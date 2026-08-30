@@ -4,13 +4,13 @@ import Foundation
 
 private struct OKProvider: Provider {
     let id: ProviderID
-    func fetchUsage(_ c: Credential) async throws -> UsageReport { UsageReport(plan: "ok") }
+    func fetchUsage(_ c: Credential, account: Account) async throws -> UsageReport { UsageReport(plan: "ok") }
     func currentActiveEmail() -> String? { nil }
 }
 private struct FailProvider: Provider {
     let id: ProviderID
     struct E: Error {}
-    func fetchUsage(_ c: Credential) async throws -> UsageReport { throw E() }
+    func fetchUsage(_ c: Credential, account: Account) async throws -> UsageReport { throw E() }
     func currentActiveEmail() -> String? { nil }
 }
 

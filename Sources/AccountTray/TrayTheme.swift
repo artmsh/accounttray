@@ -74,6 +74,14 @@ enum Tray {
         return weekdayFmt.string(from: date)
     }
 
+    private static let groupingFmt: NumberFormatter = {
+        let f = NumberFormatter(); f.numberStyle = .decimal; f.groupingSeparator = ","; return f
+    }()
+    /// "1,500,000" — comma-grouped, matching the gemini-quota.clj reference tool.
+    static func grouped(_ n: Int) -> String {
+        groupingFmt.string(from: NSNumber(value: n)) ?? String(n)
+    }
+
     static func symbol(_ currency: String?) -> String {
         switch (currency ?? "USD").uppercased() {
         case "USD": return "$"
@@ -195,6 +203,7 @@ struct GaugeGlyph: View {
 struct RowVM {
     enum Kind { case loading, failed, windowed, buckets, balance }
     struct BucketVM: Identifiable { let id = UUID(); let model: String; let remaining: Double?; let reset: String }
+    struct StaticLimitVM: Identifiable { let id = UUID(); let model: String; let text: String }
 
     let kind: Kind
     let plan: String?
@@ -207,6 +216,8 @@ struct RowVM {
     let weekUsedPct: Int?
     // gemini rolling buckets
     let buckets: [BucketVM]
+    // gemini optional static RPM/RPD/TPM/TPD ceilings (gcpProject-gated)
+    let staticLimits: [StaticLimitVM]
     // money
     let extra: String?         // "$3.20" overage
     let credits: String?       // "$12.40" balance
@@ -218,12 +229,12 @@ struct RowVM {
             kind = .loading; plan = nil
             h5remaining = nil; h5reset = nil; h5usedPct = nil
             weekRemaining = nil; weekReset = nil; weekUsedPct = nil
-            buckets = []; extra = nil; credits = nil; renews = nil
+            buckets = []; staticLimits = []; extra = nil; credits = nil; renews = nil
         case .failure:
             kind = .failed; plan = nil
             h5remaining = nil; h5reset = nil; h5usedPct = nil
             weekRemaining = nil; weekReset = nil; weekUsedPct = nil
-            buckets = []; extra = nil; credits = nil; renews = nil
+            buckets = []; staticLimits = []; extra = nil; credits = nil; renews = nil
         case .success(let r):
             plan = r.plan
             // windows: pick a 5-hour-ish and a weekly-ish, else by order.
@@ -254,7 +265,7 @@ struct RowVM {
                 weekRemaining = week.map { 1 - min(max($0.usedPercent / 100, 0), 1) }
                 weekReset = week.flatMap { $0.resetsAt }.map { Tray.shortDate($0) }
                 weekUsedPct = week.map { Int($0.usedPercent.rounded()) }
-                buckets = []
+                buckets = []; staticLimits = []
             } else if !r.buckets.isEmpty {
                 kind = .buckets
                 h5remaining = nil; h5reset = nil; h5usedPct = nil
@@ -263,12 +274,22 @@ struct RowVM {
                     BucketVM(model: $0.model, remaining: $0.remainingFraction,
                              reset: Tray.countdown(to: $0.resetsAt, now: now))
                 }
+                staticLimits = r.staticLimits.map {
+                    StaticLimitVM(model: $0.model, text: Self.staticLimitText($0))
+                }
             } else {
                 kind = .balance
                 h5remaining = nil; h5reset = nil; h5usedPct = nil
                 weekRemaining = nil; weekReset = nil; weekUsedPct = nil
-                buckets = []
+                buckets = []; staticLimits = []
             }
         }
+    }
+
+    /// "RPM 1,000 · RPD 50,000 · TPM 4,000,000 · TPD 5,000,000"
+    private static func staticLimitText(_ l: StaticLimit) -> String {
+        let parts: [(String, Int?)] = [("RPM", l.rpm), ("RPD", l.rpd), ("TPM", l.tpm), ("TPD", l.tpd)]
+        return parts.compactMap { label, v in v.map { "\(label) \(Tray.grouped($0))" } }
+            .joined(separator: " · ")
     }
 }

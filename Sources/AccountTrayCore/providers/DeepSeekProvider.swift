@@ -8,7 +8,7 @@ public struct DeepSeekProvider: Provider {
         self.http = http; self.baseURL = baseURL
     }
 
-    public func fetchUsage(_ cred: Credential) async throws -> UsageReport {
+    public func fetchUsage(_ cred: Credential, account _: Account) async throws -> UsageReport {
         guard case let .deepseek(key) = cred else { return UsageReport() }
         let (data, _) = try await http.send(HTTPRequest(method: "GET",
             url: URL(string: "\(baseURL)/user/balance")!,

@@ -231,4 +231,4 @@ Toolchain note: machine is on a macOS 26 SDK; keep the deployment target pinned 
 - Gemini/DeepSeek active-account switching (Gemini: overwrite `oauth_creds.json` + `google_accounts.json.active`).
 - Notarized, Developer-ID-signed distribution + reliable launch-at-login.
 - Threshold alerts / notifications; usage history.
-- Optional Gemini `serviceusage` static-limit panel + Google One storage (port of `gemini-quota.clj`), gated on `config.gcpProject`.
+- ~~Optional Gemini `serviceusage` static-limit panel~~ — **implemented**, gated on `Account.gcpProject` (config.json only, no Settings UI field). Google One storage remains deferred: it needs a `drive.readonly` OAuth scope AccountTray doesn't currently request (would broaden every Gemini login's consent screen and require re-auth for existing accounts).

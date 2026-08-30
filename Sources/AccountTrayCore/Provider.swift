@@ -18,7 +18,9 @@ public struct ProviderCapability: Sendable, Equatable {
 public protocol Provider: Sendable {
     var id: ProviderID { get }
     /// Fetch usage for a stored credential. Implementations may also refresh tokens.
-    func fetchUsage(_ cred: Credential) async throws -> UsageReport
+    /// `account` is passed through for provider-specific config (e.g. Gemini's
+    /// optional `gcpProject`); most providers ignore it.
+    func fetchUsage(_ cred: Credential, account: Account) async throws -> UsageReport
     /// Email/identity of the currently-active account read from the native location.
     func currentActiveEmail() -> String?
 }

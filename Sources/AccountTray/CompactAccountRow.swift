@@ -239,6 +239,9 @@ struct AccountDetail: View {
                                usedPct: Int(((1 - (b.remaining ?? 1)) * 100).rounded()),
                                note: nil)
                 }
+                if !vm.staticLimits.isEmpty {
+                    staticLimits(t, vm.staticLimits)
+                }
             case .balance, .loading, .failed:
                 EmptyView()
             }
@@ -252,6 +255,21 @@ struct AccountDetail: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(t.field)
         .padding(.init(top: 2, leading: 0, bottom: 8, trailing: 0))
+    }
+
+    private func staticLimits(_ t: Tokens, _ limits: [RowVM.StaticLimitVM]) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Project quota (static)")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(t.text2)
+            ForEach(limits) { l in
+                (Text(l.model + "  ").fontWeight(.semibold) + Text(l.text))
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(t.text2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.init(top: 6, leading: 14, bottom: 6, trailing: 14))
     }
 
     private func creditBalance(_ t: Tokens, _ credits: String) -> some View {

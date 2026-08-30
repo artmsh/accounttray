@@ -59,6 +59,15 @@ menu-bar **＋** → provider → browser sign-in. Switching writes the provider
 (Claude Keychain item — merged to preserve the sibling `mcpOAuth` tokens; Codex `auth.json`,
 written atomically).
 
+**Gemini project quota (optional, config.json only):** set `gcpProject` on a Gemini account entry
+to add a static RPM/RPD/TPM/TPD panel — GCP-project ceilings from `serviceusage.googleapis.com`,
+distinct from the rolling per-model quota shown by default. Needs the account's Google identity
+to have `roles/serviceusage.serviceUsageConsumer` on that project; a `403` there just omits the
+panel (not an error).
+```json
+{"provider": "gemini", "email": "you@example.com", "gcpProject": "your-gcp-project-id"}
+```
+
 | Provider | Quota source | Switchable |
 |----------|--------------|:----------:|
 | Claude Code | `/api/oauth/usage` + `/profile` (5h / 1w windows + extra usage) | ✅ |
@@ -84,7 +93,7 @@ previous `v*` tag, and publishes `v<VERSION>`. Minor changes ride along into the
 
 ```sh
 swift build           # build
-swift test            # 47 unit tests (Core + app logic)
+swift test            # 90 unit tests (Core + app logic)
 ./packaging/bundle.sh # build + version-stamp + sign AccountTray.app (ad-hoc by default)
 ./packaging/notarize.sh # notarize + staple a Developer-ID-signed AccountTray.app (see docs/DISTRIBUTION.md)
 

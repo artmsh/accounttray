@@ -72,5 +72,5 @@ Settings window: add account (triggers provider `authenticate`), remove account 
 - Cross-machine credential sync (local Keychain only).
 - Usage history, charts, threshold alerts/notifications.
 - Notarized / Developer-ID distribution; reliable launch-at-login (requires stable cert).
-- Optional Gemini `serviceusage` static-limit panel (gated on `gcpProject`; port of `gemini-quota.clj`).
-- Google One storage view.
+- ~~Optional Gemini `serviceusage` static-limit panel (gated on `gcpProject`)~~ — implemented, config.json only.
+- Google One storage view — deferred, needs a `drive.readonly` scope bump (see 2026-06-14 design doc §14).

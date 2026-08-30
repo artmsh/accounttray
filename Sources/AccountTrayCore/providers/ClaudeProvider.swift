@@ -8,7 +8,7 @@ public struct ClaudeProvider: Provider {
         self.http = http; self.secretStore = secretStore
     }
 
-    public func fetchUsage(_ cred: Credential) async throws -> UsageReport {
+    public func fetchUsage(_ cred: Credential, account _: Account) async throws -> UsageReport {
         guard case let .claude(c) = cred else { return UsageReport() }
         let h = ["Authorization": "Bearer \(c.accessToken)",
                  "Content-Type": "application/json", "anthropic-beta": "oauth-2025-04-20"]

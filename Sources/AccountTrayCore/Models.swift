@@ -118,6 +118,20 @@ public struct BalanceLine: Sendable, Equatable {
     }
 }
 
+/// Static, non-depleting per-model RPM/RPD/TPM/TPD ceilings from
+/// `serviceusage.googleapis.com` (GCP-project quota, distinct from the rolling
+/// `Bucket` usage above). Optional secondary panel, gated on `Account.gcpProject`.
+public struct StaticLimit: Sendable, Equatable {
+    public let model: String   // e.g. "gemini-1.5-pro", or "project-wide"
+    public let rpm: Int?
+    public let rpd: Int?
+    public let tpm: Int?
+    public let tpd: Int?
+    public init(model: String, rpm: Int? = nil, rpd: Int? = nil, tpm: Int? = nil, tpd: Int? = nil) {
+        self.model = model; self.rpm = rpm; self.rpd = rpd; self.tpm = tpm; self.tpd = tpd
+    }
+}
+
 public struct UsageReport: Sendable, Equatable {
     public var plan: String?
     public var windows: [Window]
@@ -125,9 +139,12 @@ public struct UsageReport: Sendable, Equatable {
     public var extra: ExtraUsage?
     public var balance: [BalanceLine]
     public var nextBilling: Date?
+    public var staticLimits: [StaticLimit]
     public init(plan: String? = nil, windows: [Window] = [], buckets: [Bucket] = [],
-                extra: ExtraUsage? = nil, balance: [BalanceLine] = [], nextBilling: Date? = nil) {
+                extra: ExtraUsage? = nil, balance: [BalanceLine] = [], nextBilling: Date? = nil,
+                staticLimits: [StaticLimit] = []) {
         self.plan = plan; self.windows = windows; self.buckets = buckets
         self.extra = extra; self.balance = balance; self.nextBilling = nextBilling
+        self.staticLimits = staticLimits
     }
 }

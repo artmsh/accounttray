@@ -46,6 +46,26 @@ enum Fixtures {
       {"remainingFraction":1.0,"resetTime":"2026-06-14T20:00:00Z","tokenType":"REQUESTS","modelId":"gemini-3.1-flash"}]}
     """#
 
+    // serviceusage.googleapis.com consumerQuotaMetrics (one page; effectiveLimit is a STRING,
+    // Google's int64-as-string JSON convention). A zero-limit bucket must be dropped.
+    static let geminiServiceUsage = #"""
+    {"metrics":[
+      {"metric":"generativelanguage.googleapis.com/generate_content_requests",
+       "consumerQuotaLimits":[
+         {"unit":"1/min/{project}","quotaBuckets":[
+           {"effectiveLimit":"1000","dimensions":{"model":"gemini-1.5-pro"}}]},
+         {"unit":"1/d/{project}","quotaBuckets":[
+           {"effectiveLimit":"50000","dimensions":{"model":"gemini-1.5-pro"}}]}]},
+      {"metric":"generativelanguage.googleapis.com/generate_content_input_token_count",
+       "consumerQuotaLimits":[
+         {"unit":"1/min/{project}","quotaBuckets":[
+           {"effectiveLimit":"4000000","dimensions":{"model":"gemini-1.5-pro"}}]}]},
+      {"metric":"generativelanguage.googleapis.com/disabled_requests",
+       "consumerQuotaLimits":[
+         {"unit":"1/min/{project}","quotaBuckets":[
+           {"effectiveLimit":"0","dimensions":{"model":"gemini-1.5-flash"}}]}]}]}
+    """#
+
     // DeepSeek GET /user/balance (amounts are STRINGS)
     static let deepseekBalance = #"""
     {"is_available":true,"balance_infos":[
