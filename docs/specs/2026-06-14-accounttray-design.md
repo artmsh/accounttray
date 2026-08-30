@@ -1,7 +1,7 @@
 # AccountTray — Design
 
 **Date:** 2026-06-14
-**Status:** Approved (design); pending spec review
+**Status:** Implemented (see `docs/superpowers/specs/assembled-accounttray-features-spec.md` for the shipped feature spec; quota notifications extend this design per `docs/superpowers/specs/2026-06-28-smart-quota-notifications-design.md`)
 **Author:** Artem (+ Claude)
 
 A native macOS menu-bar app that manages multiple accounts across four AI-coding providers — Claude Code (Anthropic), Codex (ChatGPT/OpenAI), Google Gemini, and DeepSeek. For each configured `provider + email` account it can: run a user-assisted OAuth login (where the provider supports it), display plan + quota usage + reset timings + extra usage, show which account is currently active, and switch the active account (Claude + Codex).
