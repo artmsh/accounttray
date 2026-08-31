@@ -65,7 +65,7 @@ Settings window: add account (triggers provider `authenticate`), remove account 
 - Missing Gemini project id → omit quota call, show tier only.
 - Claude keychain `errSecAuthFailed` → "click to authorize keychain access" (distinct from `errSecItemNotFound` / not-configured).
 - DeepSeek `401` → "Re-enter key".
-- Codex SQLite schema absent/changed → fallback to single live `responses` POST (opt-in; consumes quota; `rate_limits` may be null in non-interactive mode).
+- Codex SQLite log scrape empty (current CLI versions no longer log the raw rate-limit response body) → automatic fallback to a live `GET https://chatgpt.com/backend-api/wham/usage` (the same status endpoint the Codex TUI reads; costs no quota, unlike a `/responses` call).
 
 ## Out of scope
 - Switching the active Gemini or DeepSeek account (display-only).

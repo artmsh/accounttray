@@ -33,4 +33,25 @@ public enum CodexRateLimitParser {
             return Window(label: label, usedPercent: pct, resetsAt: reset)
         }
     }
+
+    /// `GET /wham/usage` response body (live fallback when the SQLite log scrape above finds
+    /// nothing — the CLI's own logging format has drifted before). Shape per
+    /// `codex-backend-openapi-models`: `rate_limit.{primary,secondary}_window.{used_percent,
+    /// reset_after_seconds,reset_at}` (snake_case on the wire, unlike the log-scrape's `primary`/
+    /// `secondary` keys).
+    public static func parseUsageResponse(_ data: Data) throws -> [Window] {
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rateLimit = obj["rate_limit"] as? [String: Any] else { return [] }
+        return [("primary_window", "5h"), ("secondary_window", "7d")].compactMap { key, label in
+            guard let w = rateLimit[key] as? [String: Any],
+                  let pct = (w["used_percent"] as? NSNumber)?.doubleValue else { return nil }
+            let reset: Date?
+            if let epoch = (w["reset_at"] as? NSNumber)?.doubleValue, epoch > 0 {
+                reset = Date(timeIntervalSince1970: epoch)
+            } else if let secs = (w["reset_after_seconds"] as? NSNumber)?.doubleValue {
+                reset = Date().addingTimeInterval(secs)
+            } else { reset = nil }
+            return Window(label: label, usedPercent: pct, resetsAt: reset)
+        }
+    }
 }

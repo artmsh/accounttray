@@ -34,6 +34,14 @@ enum Fixtures {
     {"event":"token_count","other":"x","rate_limits":\#(codexRateLimits),"code_review_rate_limits":null,"credits":null}
     """#
 
+    // Codex GET /wham/usage (live fallback; shape per codex-backend-openapi-models —
+    // snake_case, rate_limit.{primary,secondary}_window, distinct from codexRateLimits above)
+    static let codexUsageResponse = #"""
+    {"plan_type":"plus","rate_limit":{"allowed":true,"limit_reached":false,
+     "primary_window":{"used_percent":42,"limit_window_seconds":18000,"reset_after_seconds":9000,"reset_at":1781437426},
+     "secondary_window":{"used_percent":84,"limit_window_seconds":604800,"reset_after_seconds":469700,"reset_at":1781889292}}}
+    """#
+
     // Gemini :loadCodeAssist (tier)
     static let geminiLoad = #"""
     {"currentTier":{"id":"free-tier","name":"Free"},"cloudaicompanionProject":"gen-lang-client-123"}

@@ -22,6 +22,20 @@ import Foundation
     #expect(report.balance.first?.currency == "USD")
 }
 
+@Test func codexProviderFallsBackToLiveUsageWhenSqliteLogEmpty() async throws {
+    let http = StubHTTPClient()
+    http.responses["https://chatgpt.com/backend-api/wham/usage"] = .init(status: 200, body: Data(Fixtures.codexUsageResponse.utf8))
+    // Nonexistent DB path → usageStore.latestWindows() returns [] → provider must fall back.
+    let store = CodexUsageStore(dbPath: "/nonexistent/logs_2.sqlite")
+    let p = CodexProvider(usageStore: store, http: http)
+    let acc = Account(provider: .codex, email: "a@x")
+    let cred = Credential.codex(CodexCred(accessToken: "t", accountId: "acct-1", idToken: "", refreshToken: "r", lastRefresh: ""))
+    let report = try await p.fetchUsage(cred, account: acc)
+    #expect(report.windows.count == 2)
+    #expect(report.windows.first { $0.label == "5h" }?.usedPercent == 42)
+    #expect(report.windows.first { $0.label == "7d" }?.usedPercent == 84)
+}
+
 private let geminiCred = Credential.gemini(GeminiCred(
     accessToken: "t", refreshToken: "r", idToken: "i", expiryDate: 0, scope: "", tokenType: "Bearer"))
 

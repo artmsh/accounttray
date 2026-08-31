@@ -60,6 +60,17 @@ public enum OAuthBuilders {
         return c.url!
     }
 
+    /// Live rate-limit status — same endpoint the Codex CLI's TUI status bar reads
+    /// (`codex-rs/backend-client/src/client/rate_limit_resets.rs::rate_limit_status_url`,
+    /// ChatGPT-API path style). A lightweight `GET`, not a `/responses` completion — costs no quota.
+    public static func codexUsage(accessToken: String, accountId: String) -> HTTPRequest {
+        HTTPRequest(method: "GET",
+            url: URL(string: "https://chatgpt.com/backend-api/wham/usage")!,
+            headers: ["Authorization": "Bearer \(accessToken)",
+                      "ChatGPT-Account-Id": accountId,
+                      "User-Agent": "codex-cli"])
+    }
+
     public static func codexRefresh(refreshToken: String) -> HTTPRequest {
         let form = "grant_type=refresh_token&client_id=\(codexClientID)&refresh_token=\(refreshToken)"
         return HTTPRequest(method: "POST",
