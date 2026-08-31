@@ -200,6 +200,18 @@ private struct RemoveButton: View {
 
 import ServiceManagement
 
+private extension SMAppService.Status {
+    var asLoginItemStatus: LoginItemStatus {
+        switch self {
+        case .notRegistered: return .notRegistered
+        case .enabled: return .enabled
+        case .requiresApproval: return .requiresApproval
+        case .notFound: return .notFound
+        @unknown default: return .notFound
+        }
+    }
+}
+
 struct LaunchAtLoginToggle: View {
     @Environment(\.colorScheme) private var scheme
     @State private var on = SMAppService.mainApp.status == .enabled
@@ -213,14 +225,25 @@ struct LaunchAtLoginToggle: View {
             }
             .toggleStyle(.switch)
             .onChange(of: on, perform: { want in
+                let result: Result<LoginItemStatus, Error>
                 do {
                     if want { try SMAppService.mainApp.register() }
                     else { try SMAppService.mainApp.unregister() }
-                    note = SMAppService.mainApp.status == .requiresApproval ? "approve in System Settings → Login Items" : ""
-                } catch { note = "needs a stable signature; open Login Items"; SMAppService.openSystemSettingsLoginItems() }
+                    result = .success(SMAppService.mainApp.status.asLoginItemStatus)
+                } catch {
+                    result = .failure(error)
+                }
+                let decision = launchAtLoginDecision(registrationResult: result)
+                note = decision.note
+                if decision.shouldOpenLoginItemsSettings {
+                    SMAppService.openSystemSettingsLoginItems()
+                }
             })
             if !note.isEmpty {
-                Text(note).font(.system(size: 10.5)).foregroundStyle(t.amber)
+                Button(action: { SMAppService.openSystemSettingsLoginItems() }) {
+                    Text(note).font(.system(size: 10.5)).foregroundStyle(t.amber)
+                }
+                .buttonStyle(.plain)
             }
         }
     }

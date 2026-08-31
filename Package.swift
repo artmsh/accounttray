@@ -12,5 +12,6 @@ let package = Package(
         .target(name: "AccountTrayCore"),
         .executableTarget(name: "AccountTray", dependencies: ["AccountTrayCore"]),
         .testTarget(name: "AccountTrayCoreTests", dependencies: ["AccountTrayCore"]),
+        .testTarget(name: "AccountTrayAppTests", dependencies: ["AccountTray"]),
     ]
 )

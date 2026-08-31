@@ -36,12 +36,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.updateButton(self.model.glance)
             }
 
-        let pop = NSPopover()
-        pop.contentViewController = NSHostingController(
+        let menuVC = NSHostingController(
             rootView: MenuView(model: model, onOpenPanel: { [weak self] mode in
                 self?.openSettings(mode: mode)
             })
         )
+        // MenuView already drives its own size via TrayResizer/WindowHeightSetter (needed to grow
+        // the popover with account-row content — see 8499b02). Leaving NSHostingController's
+        // default automatic sizing (.preferredContentSize) on top of that gives the popover's
+        // window two independent resize drivers fighting over the same frame on every relayout —
+        // the same 'already had more Update Constraints in Window passes than there are views in
+        // the window' recursion fixed for the Settings window in 2ddf93b, just here on the
+        // popover's window instead. Disabling it here removes the second driver.
+        menuVC.sizingOptions = []
+        let pop = NSPopover()
+        pop.contentViewController = menuVC
         pop.behavior = .transient
         pop.animates = false
         popover = pop
