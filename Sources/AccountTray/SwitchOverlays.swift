@@ -146,24 +146,24 @@ struct TrayToast: View {
     var color: Color = .green
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 8) {
             Image(systemName: systemIcon)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(color)
             Text(message)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(.white)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
         .fixedSize(horizontal: true, vertical: false)
         .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color(rgba: 28, 28, 32, 0.92)))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color(rgba: 22, 22, 26, 0.95)))
         .overlay(
-            // inset 0 0 0 0.5px rgba(255,255,255,0.12) hairline.
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
-        .shadow(color: Color.black.opacity(0.4), radius: 15, x: 0, y: 10)
+            // inset hairline border
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+        .shadow(color: Color.black.opacity(0.45), radius: 18, x: 0, y: 10)
     }
 }

@@ -91,17 +91,20 @@ struct MenuView: View {
 
     private func header(_ t: Tokens) -> some View {
         HStack(spacing: 8) {
-            GaugeGlyph(size: 15, stroke: 1.6).foregroundStyle(t.text)
-            Text("Quota").font(.system(size: 13, weight: .heavy)).foregroundStyle(t.text)
+            GaugeGlyph(size: 16, stroke: 1.7).foregroundStyle(t.text)
+            Text("Quota")
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundStyle(t.text)
+                .tracking(-0.2)
             Spacer(minLength: 8)
-            HStack(spacing: 2) {
+            HStack(spacing: 1) {
                 TBtn(icon: "arrow.clockwise", help: "Refresh") { model.refreshAndToast() }
                 TBtn(icon: "plus", help: "Add account") { openPanel(.add) }
                 TBtn(icon: "gearshape", help: "Settings") { openPanel(.settings) }
                 TBtn(icon: "power", help: "Quit") { NSApplication.shared.terminate(nil) }
             }
         }
-        .padding(.init(top: 9, leading: 13, bottom: 9, trailing: 10))
+        .padding(.init(top: 9, leading: 14, bottom: 9, trailing: 10))
     }
 
     // MARK: provider groups
@@ -141,24 +144,33 @@ struct MenuView: View {
     }
 
     private func groupHeader(_ t: Tokens, _ g: ProviderID) -> some View {
-        HStack(spacing: 7) {
-            ProviderChip(provider: g, size: 15, radius: 4)
+        HStack(spacing: 6) {
+            ProviderChip(provider: g, size: 16, radius: 4.5)
             Text(ProviderInfo.of(g).name)
-                .font(.system(size: 11, weight: .semibold)).tracking(0.2)
+                .font(.system(size: 11, weight: .bold))
+                .tracking(0.1)
                 .foregroundStyle(t.text2)
             Spacer(minLength: 0)
         }
-        .padding(.init(top: 9, leading: 12, bottom: 5, trailing: 12))
+        .padding(.init(top: 10, leading: 12, bottom: 4, trailing: 12))
     }
 
     private func emptyState(_ t: Tokens) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             Image(systemName: "person.crop.circle.badge.plus")
-                .font(.system(size: 26)).foregroundStyle(t.text3)
-            Text("No accounts yet").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(t.text2)
-            Text("Click ＋ to connect a provider.").font(.system(size: 11)).foregroundStyle(t.text3)
+                .font(.system(size: 30))
+                .foregroundStyle(t.text3)
+            VStack(spacing: 4) {
+                Text("No accounts yet")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(t.text2)
+                Text("Tap ＋ above to connect a provider.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(t.text3)
+                    .multilineTextAlignment(.center)
+            }
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 34)
+        .frame(maxWidth: .infinity).padding(.vertical, 40)
     }
 
     // MARK: actions
@@ -188,18 +200,28 @@ private struct TBtn: View {
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
+    @State private var pressing = false
 
     var body: some View {
         let t = Tokens(scheme)
         Image(systemName: icon)
-            .font(.system(size: 14))
+            .font(.system(size: 13.5, weight: .medium))
             .foregroundStyle(hovering ? t.text : t.text2)
-            .frame(width: 25, height: 25)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(hovering ? t.cardHi : Color.clear))
+            .frame(width: 26, height: 26)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(hovering ? t.card : Color.clear)
+            )
+            .scaleEffect(pressing ? 0.92 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: pressing)
             .contentShape(Rectangle())
             .onTapGesture(perform: action)
             .onHover { hovering = $0 }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in pressing = true }
+                    .onEnded { _ in pressing = false }
+            )
             .help(help)
     }
 }

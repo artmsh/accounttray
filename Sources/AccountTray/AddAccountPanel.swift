@@ -97,32 +97,32 @@ struct AddAccountPanel: View {
 
     @ViewBuilder
     private func providerOption(_ p: ProviderID, selected: Bool, t: Tokens) -> some View {
-        Button(action: { provider = p }) {
+        Button(action: { withAnimation(.easeOut(duration: 0.15)) { provider = p } }) {
             HStack(spacing: 10) {
-                ProviderChip(provider: p, size: 22)
-                Text(ProviderInfo.of(p).name)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(t.text)
+                ProviderChip(provider: p, size: 24)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(ProviderInfo.of(p).name)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(t.text)
+                }
                 Spacer(minLength: 0)
                 if selected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 15, weight: .bold))
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(t.accent)
-                } else {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 14))
-                        .foregroundStyle(t.text3)
+                        .transition(.scale.combined(with: .opacity))
                 }
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 9)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
             .background(selected ? t.accentSoft : t.card)
-            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(selected ? t.accent : .clear, lineWidth: 1.25))
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(selected ? t.accent : t.hair, lineWidth: selected ? 1.25 : 0.5))
         }
         .buttonStyle(.plain)
+        .animation(.easeOut(duration: 0.15), value: selected)
         .accessibilityIdentifier("providerCard-\(p.rawValue)")
     }
 }

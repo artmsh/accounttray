@@ -107,9 +107,9 @@ struct SettingsView: View {
 
     private func sectionLabel(_ s: String) -> some View {
         Text(s)
-            .font(.system(size: 10.5, weight: .bold)).tracking(0.6)
+            .font(.system(size: 10, weight: .bold)).tracking(0.8)
             .foregroundStyle(Tokens(scheme).text3)
-            .padding(.init(top: 14, leading: 14, bottom: 8, trailing: 14))
+            .padding(.init(top: 16, leading: 14, bottom: 6, trailing: 14))
     }
 
     @ViewBuilder
@@ -150,26 +150,34 @@ struct SettingsView: View {
     @ViewBuilder
     private func accountRow(_ a: Account, _ t: Tokens) -> some View {
         HStack(spacing: 9) {
-            ProviderChip(provider: a.provider, size: 20)
-            VStack(alignment: .leading, spacing: 1) {
+            ProviderChip(provider: a.provider, size: 22)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(a.label ?? a.email)
-                    .font(.system(size: 12.5, design: .monospaced)).foregroundStyle(t.text)
-                    .lineLimit(1).truncationMode(.tail)
+                    .font(.system(size: 12, design: .monospaced))
+                    .fontWeight(.medium)
+                    .foregroundStyle(t.text)
+                    .lineLimit(1).truncationMode(.middle)
                     .accessibilityIdentifier("accountRow-\(a.provider.rawValue)-\(a.email)")
                 Text(ProviderInfo.of(a.provider).name)
-                    .font(.system(size: 10)).foregroundStyle(t.text3)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(t.text3)
             }
             Spacer(minLength: 6)
             if model.isActive(a) {
-                Text("ACTIVE")
-                    .font(.system(size: 9.5, weight: .semibold)).tracking(0.2)
-                    .foregroundStyle(t.accent)
-                    .padding(.vertical, 2).padding(.horizontal, 6)
-                    .background(Capsule().fill(t.accentSoft))
+                HStack(spacing: 3) {
+                    Circle().fill(t.accent).frame(width: 5, height: 5)
+                    Text("Active")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .tracking(0.1)
+                        .foregroundStyle(t.accent)
+                }
+                .padding(.vertical, 2.5)
+                .padding(.horizontal, 7)
+                .background(Capsule().fill(t.accentSoft))
             }
             RemoveButton { model.removeAccount(a) }
         }
-        .padding(.vertical, 7).padding(.horizontal, 14)
+        .padding(.vertical, 8).padding(.horizontal, 14)
     }
 }
 

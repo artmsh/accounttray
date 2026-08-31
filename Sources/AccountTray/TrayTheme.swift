@@ -142,7 +142,7 @@ struct ProviderChip: View {
 struct MeterBar: View {
     let remaining: Double
     let color: Color
-    var height: CGFloat = 5
+    var height: CGFloat = 6
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         let t = Tokens(scheme)
@@ -165,10 +165,16 @@ struct CompactMetric: View {
     var body: some View {
         let col = Tray.status(remaining: remaining, scheme)
         let t = Tokens(scheme)
-        HStack(spacing: 4) {
-            Text(label).foregroundStyle(t.text3).fontWeight(.semibold)
-            MeterBar(remaining: remaining, color: col, height: 4).frame(width: 26)
-            Text("\(Int((remaining * 100).rounded()))%").foregroundStyle(col).fontWeight(.semibold)
+        HStack(alignment: .center, spacing: 5) {
+            Text(label)
+                .foregroundStyle(t.text3)
+                .fontWeight(.semibold)
+                .frame(minWidth: 14, alignment: .leading)
+            MeterBar(remaining: remaining, color: col, height: 5).frame(width: 30)
+            Text("\(Int((remaining * 100).rounded()))%")
+                .foregroundStyle(col)
+                .fontWeight(.bold)
+                .frame(minWidth: 28, alignment: .trailing)
         }
         .font(.system(size: 10.5, design: .monospaced))
     }

@@ -32,20 +32,20 @@ struct CompactAccountRow: View {
 
     @ViewBuilder
     private func row(_ t: Tokens) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             topLine(t)
             metricsLine(t)
-                .padding(.leading, 18)
+                .padding(.leading, 19)
         }
-        .padding(.init(top: 7, leading: 14, bottom: 8, trailing: 12))
+        .padding(.init(top: 8, leading: 14, bottom: 9, trailing: 12))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(rowBackground(t))
         .overlay(alignment: .leading) {
             if isActive {
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
                     .fill(t.accent)
                     .frame(width: 3)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 7)
             }
         }
         .overlay(alignment: .bottom) {
@@ -75,17 +75,17 @@ struct CompactAccountRow: View {
     private func topLine(_ t: Tokens) -> some View {
         HStack(spacing: 7) {
             Image(systemName: "chevron.right")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 10.5, weight: .bold))
                 .foregroundStyle(t.text3)
                 .rotationEffect(.degrees(expanded ? 90 : 0))
-                .animation(.easeInOut(duration: 0.18), value: expanded)
+                .animation(.spring(response: 0.22, dampingFraction: 0.7), value: expanded)
 
             Text(account.email)
                 .font(.system(size: 12, design: .monospaced))
                 .fontWeight(.medium)
                 .foregroundStyle(t.text)
                 .lineLimit(1)
-                .truncationMode(.tail)
+                .truncationMode(.middle)
                 .layoutPriority(1)
 
             if let plan = vm.plan {
@@ -94,8 +94,8 @@ struct CompactAccountRow: View {
                     .foregroundStyle(t.text2)
                     .lineLimit(1)
                     .fixedSize()
-                    .padding(.vertical, 1)
-                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .padding(.horizontal, 6)
                     .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(t.card))
             }
 
@@ -110,28 +110,33 @@ struct CompactAccountRow: View {
     }
 
     private func activePill(_ t: Tokens) -> some View {
-        Text("ACTIVE")
-            .font(.system(size: 10.5, weight: .semibold))
-            .tracking(0.2)
-            .foregroundStyle(t.accent)
-            .padding(.vertical, 2)
-            .padding(.horizontal, 7)
-            .background(Capsule().fill(t.accentSoft))
-            .fixedSize()
+        HStack(spacing: 4) {
+            Circle()
+                .fill(t.accent)
+                .frame(width: 5, height: 5)
+            Text("Active")
+                .font(.system(size: 10.5, weight: .semibold))
+                .tracking(0.1)
+                .foregroundStyle(t.accent)
+        }
+        .padding(.vertical, 2.5)
+        .padding(.horizontal, 8)
+        .background(Capsule().fill(t.accentSoft))
+        .fixedSize()
     }
 
     private func useButton(_ t: Tokens) -> some View {
         Text("Use")
-            .font(.system(size: 11, weight: .medium))
+            .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(hoverUse ? Color.white : t.text)
-            .padding(.vertical, 2)
-            .padding(.horizontal, 9)
+            .padding(.vertical, 3)
+            .padding(.horizontal, 10)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(hoverUse ? t.accent : t.cardHi)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(t.hairOut, lineWidth: hoverUse ? 0 : 0.5)
             )
             .fixedSize()
@@ -146,18 +151,19 @@ struct CompactAccountRow: View {
 
     @ViewBuilder
     private func metricsLine(_ t: Tokens) -> some View {
-        HStack(spacing: 9) {
+        HStack(alignment: .center, spacing: 10) {
             switch vm.kind {
             case .windowed:
                 CompactMetric(label: "5h", remaining: vm.h5remaining ?? 1)
                 CompactMetric(label: "1w", remaining: vm.weekRemaining ?? 1)
-                Spacer(minLength: 6)
+                Spacer(minLength: 4)
                 HStack(spacing: 3) {
-                    Image(systemName: "clock").font(.system(size: 10))
+                    Image(systemName: "clock")
+                        .font(.system(size: 9.5))
                     Text(vm.h5reset ?? "—")
                 }
-                .font(.system(size: 10.5, design: .monospaced))
-                .foregroundStyle(t.text2)
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(t.text3)
 
             case .balance:
                 (Text("credits ")
@@ -180,15 +186,16 @@ struct CompactAccountRow: View {
 
             case .loading:
                 ProgressView()
-                    .controlSize(.small)
-                Text("checking…")
+                    .controlSize(.mini)
+                Text("fetching…")
                     .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(t.text3)
                 Spacer(minLength: 0)
 
             case .failed:
                 HStack(spacing: 4) {
-                    Image(systemName: "exclamationmark.triangle")
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 10))
                     Text("unavailable — re-login")
                 }
                 .font(.system(size: 10.5, design: .monospaced))
@@ -226,6 +233,7 @@ struct AccountDetail: View {
                            remaining: vm.h5remaining ?? 1,
                            usedPct: vm.h5usedPct ?? 0,
                            note: nil)
+                Rectangle().fill(t.hair).frame(height: 0.5).padding(.horizontal, 14)
                 DetailLine(title: "Weekly window",
                            reset: "Resets \(vm.weekReset ?? "—")",
                            remaining: vm.weekRemaining ?? 1,
@@ -238,6 +246,7 @@ struct AccountDetail: View {
                                remaining: b.remaining ?? 1,
                                usedPct: Int(((1 - (b.remaining ?? 1)) * 100).rounded()),
                                note: nil)
+                    Rectangle().fill(t.hair).frame(height: 0.5).padding(.horizontal, 14)
                 }
                 if !vm.staticLimits.isEmpty {
                     staticLimits(t, vm.staticLimits)
@@ -280,45 +289,52 @@ struct AccountDetail: View {
             Spacer(minLength: 8)
             Text(credits)
                 .font(.system(size: 13, weight: .heavy, design: .monospaced))
-                .foregroundStyle(t.text)
+                .foregroundStyle(t.green)
         }
-        .padding(.init(top: 9, leading: 14, bottom: 9, trailing: 14))
+        .padding(.init(top: 8, leading: 14, bottom: 8, trailing: 14))
     }
 
     private func footer(_ t: Tokens) -> some View {
         HStack(spacing: 10) {
             if let extra = vm.extra {
-                (Text("Extra usage ")
-                    + Text(extra)
-                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                        .foregroundColor(t.amber))
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(t.text2)
+                HStack(spacing: 4) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(t.amber)
+                    (Text("Extra ")
+                        + Text(extra)
+                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(t.amber))
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(t.text2)
+                }
             }
 
             Spacer(minLength: 8)
 
-            HStack(spacing: 14) {
-                HStack(spacing: 4) {
-                    Text("Manage plan")
-                    Image(systemName: "arrow.up.right")
+            HStack(spacing: 12) {
+                Button(action: onManage) {
+                    HStack(spacing: 3) {
+                        Text("Manage plan")
+                        Image(systemName: "arrow.up.right")
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(t.accent)
                 }
-                .font(.system(size: 11))
-                .foregroundStyle(t.accent)
-                .contentShape(Rectangle())
-                .onTapGesture { onManage() }
+                .buttonStyle(.plain)
 
-                HStack(spacing: 4) {
-                    Image(systemName: "rectangle.portrait.and.arrow.right")
-                        .font(.system(size: 12))
-                    Text("Sign out").font(.system(size: 11))
+                Button(action: onSignOut) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "rectangle.portrait.and.arrow.right")
+                            .font(.system(size: 11))
+                        Text("Sign out").font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(t.red)
                 }
-                .foregroundStyle(t.red)
-                .contentShape(Rectangle())
-                .onTapGesture { onSignOut() }
+                .buttonStyle(.plain)
             }
         }
-        .padding(.init(top: 4, leading: 14, bottom: 2, trailing: 14))
+        .padding(.init(top: 5, leading: 14, bottom: 2, trailing: 14))
     }
 }
 
@@ -335,6 +351,7 @@ private struct DetailLine: View {
 
     var body: some View {
         let t = Tokens(scheme)
+        let col = Tray.status(remaining: remaining, scheme)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
@@ -342,19 +359,22 @@ private struct DetailLine: View {
                     .foregroundStyle(t.text)
                 Spacer(minLength: 8)
                 Text(reset)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(t.text2)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(t.text3)
             }
             HStack(spacing: 9) {
                 MeterBar(remaining: remaining,
-                         color: Tray.status(remaining: remaining, scheme),
-                         height: 5)
-                Text("\(usedPct)% used")
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(t.text)
-                    .frame(width: 52, alignment: .trailing)
+                         color: col,
+                         height: 6)
+                Text("\(usedPct)%")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(col)
+                    .frame(width: 34, alignment: .trailing)
+                Text("used")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(t.text3)
             }
-            .padding(.top, 6)
+            .padding(.top, 7)
 
             if let note {
                 Text(note)
@@ -363,6 +383,6 @@ private struct DetailLine: View {
                     .padding(.top, 4)
             }
         }
-        .padding(.init(top: 9, leading: 14, bottom: 9, trailing: 14))
+        .padding(.init(top: 10, leading: 14, bottom: 10, trailing: 14))
     }
 }
