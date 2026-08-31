@@ -17,3 +17,6 @@ DerivedData/
 .claude
 *.p12
 *.p8
+
+.agents/
+skills-lock.json
