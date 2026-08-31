@@ -13,6 +13,40 @@ import Foundation
     #expect(report.windows.contains { $0.label == "5h" })
 }
 
+@Test func claudeProviderRefreshesExpiredTokenAndPersistsIt() async throws {
+    let http = StubHTTPClient()
+    http.responses["https://platform.claude.com/v1/oauth/token"] = .init(
+        status: 200, body: Data(#"{"access_token":"NEW","refresh_token":"NEWR","expires_in":3600,"scope":"user:profile"}"#.utf8))
+    http.responses["https://api.anthropic.com/api/oauth/usage"] = .init(status: 200, body: Data(Fixtures.claudeUsage.utf8))
+    http.responses["https://api.anthropic.com/api/oauth/profile"] = .init(status: 200, body: Data(Fixtures.claudeProfile.utf8))
+    let poolStore = InMemorySecretStore()
+    let pool = KeychainPool(store: poolStore)
+    let p = ClaudeProvider(http: http, pool: pool)
+    let acc = Account(provider: .claude, email: "a@x")
+    let expired = ClaudeCred(accessToken: "OLD", refreshToken: "OLDR",
+                              expiresAt: Int64(Date().timeIntervalSince1970 * 1000) - 60_000, scopes: [])
+    let report = try await p.fetchUsage(.claude(expired), account: acc)
+    #expect(report.plan == "Max") // proves the usage/profile calls succeeded post-refresh
+    guard case let .claude(persisted)? = pool.load(for: acc) else {
+        Issue.record("expected a refreshed credential persisted to the pool"); return
+    }
+    #expect(persisted.accessToken == "NEW")
+    #expect(persisted.refreshToken == "NEWR")
+}
+
+@Test func claudeProviderSkipsRefreshWhenTokenStillFresh() async throws {
+    let http = StubHTTPClient()
+    // No refresh stub registered — a call to it would 404 and the whole fetch would throw.
+    http.responses["https://api.anthropic.com/api/oauth/usage"] = .init(status: 200, body: Data(Fixtures.claudeUsage.utf8))
+    http.responses["https://api.anthropic.com/api/oauth/profile"] = .init(status: 200, body: Data(Fixtures.claudeProfile.utf8))
+    let p = ClaudeProvider(http: http, pool: KeychainPool(store: InMemorySecretStore()))
+    let acc = Account(provider: .claude, email: "a@x")
+    let fresh = ClaudeCred(accessToken: "STILLGOOD", refreshToken: "R",
+                            expiresAt: Int64(Date().timeIntervalSince1970 * 1000) + 3_600_000, scopes: [])
+    let report = try await p.fetchUsage(.claude(fresh), account: acc)
+    #expect(report.plan == "Max")
+}
+
 @Test func deepseekProviderBuildsBalance() async throws {
     let http = StubHTTPClient()
     http.responses["https://api.deepseek.com/user/balance"] = .init(status: 200, body: Data(Fixtures.deepseekBalance.utf8))

@@ -52,7 +52,10 @@ struct MenuView: View {
 
     var body: some View {
         let t = Tokens(scheme)
-        let scrollH = min(groupsH, 480)
+        // Cap against the screen height (minus room for the menu bar + a bottom margin) rather than
+        // a fixed constant, so more provider rows keep growing the popover instead of scrolling.
+        let screenCap = (NSScreen.main?.visibleFrame.height ?? 900) - kHeaderH - 80
+        let scrollH = min(groupsH, max(screenCap, 240))
         ZStack {
             VStack(spacing: 0) {
                 header(t)
