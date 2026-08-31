@@ -78,7 +78,7 @@ final class StatusModel: ObservableObject {
         let results = await coord.fetchAll(config.accounts)
         var active: [ProviderID: String] = [:]
         for id in ProviderID.allCases {
-            if let email = detector.activeEmail(provider: id, candidates: accounts(for: id)) {
+            if let email = await detector.activeEmail(provider: id, candidates: accounts(for: id)) {
                 active[id] = email
             }
         }
