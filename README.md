@@ -93,7 +93,7 @@ previous `v*` tag, and publishes `v<VERSION>`. Minor changes ride along into the
 
 ```sh
 swift build           # build
-swift test            # 90 unit tests (Core + app logic)
+swift test            # 110 unit tests (Core + app logic)
 ./packaging/bundle.sh # build + version-stamp + sign AccountTray.app (ad-hoc by default)
 ./packaging/notarize.sh # notarize + staple a Developer-ID-signed AccountTray.app (see docs/DISTRIBUTION.md)
 

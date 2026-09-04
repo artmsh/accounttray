@@ -53,7 +53,8 @@ struct SettingsView: View {
                         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(t.hairOut, lineWidth: 0.5))
                         Spacer(minLength: 0)
                         Button {
-                            model.config.refreshIntervalSec = Int(interval)
+                            model.config.refreshIntervalSec = AppConfig.clampedInterval(interval)
+                            interval = Double(model.config.refreshIntervalSec)   // show what was accepted
                             model.persist(); model.scheduleTimer()
                         } label: {
                             Text("Apply").font(.system(size: 12, weight: .medium)).foregroundStyle(t.text)

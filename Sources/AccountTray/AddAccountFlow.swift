@@ -20,6 +20,9 @@ struct AddAccountFlow: View {
     @State private var state = PKCE.state()
     @State private var errorText: String?
     @State private var busy = false
+    /// The in-flight Codex/Gemini loopback login. Kept so that going back, reopening, or picking
+    /// another provider tears the listener down — Codex's fixed port 1455 cannot be bound twice.
+    @State private var loopbackTask: Task<Void, Never>?
 
     private let login = LoginController()
 
@@ -46,6 +49,7 @@ struct AddAccountFlow: View {
     // MARK: routing
 
     private func handleContinue(_ p: ProviderID, _ e: String) {
+        cancelLoopback()
         prov = p; email = e; errorText = nil
         switch p {
         case .deepseek:
@@ -55,8 +59,13 @@ struct AddAccountFlow: View {
             step = .claudePaste
         case .codex, .gemini:
             step = .waiting
-            Task { await runLoopback(p, e) }
+            loopbackTask = Task { await runLoopback(p, e) }
         }
+    }
+
+    private func cancelLoopback() {
+        loopbackTask?.cancel()
+        loopbackTask = nil
     }
 
     private func runLoopback(_ p: ProviderID, _ e: String) async {
@@ -66,8 +75,13 @@ struct AddAccountFlow: View {
             case .gemini: try await login.loginGemini(email: e)
             default: return
             }
-            finish()
+            // Use the provider/email this task was started with: the @State pair may already
+            // describe a different flow if the user went back and picked another account.
+            finish(provider: p, email: e)
+        } catch is CancellationError {
+            return   // superseded by back / reopen / another provider — the UI already moved on
         } catch {
+            guard !Task.isCancelled else { return }
             errorText = "\(error)"
             step = .pick
             model.flash("Sign-in failed", icon: "xmark", color: .red)
@@ -77,7 +91,7 @@ struct AddAccountFlow: View {
     private func finishDeepSeek() {
         do {
             try login.loginDeepSeek(email: email, apiKey: apiKey)
-            finish()
+            finish(provider: .deepseek, email: email)
         } catch {
             errorText = "\(error)"
             model.flash("Could not save key", icon: "xmark", color: .red)
@@ -86,11 +100,13 @@ struct AddAccountFlow: View {
 
     private func finishClaude() {
         busy = true; errorText = nil
+        let e = email
         Task {
             do {
-                try await login.loginClaude(email: email, pastedCode: claudePaste, verifier: verifier)
+                try await login.loginClaude(email: e, pastedCode: claudePaste,
+                                            verifier: verifier, expectedState: state)
                 busy = false
-                finish()
+                finish(provider: .claude, email: e)
             } catch {
                 busy = false
                 errorText = "\(error)"
@@ -99,18 +115,19 @@ struct AddAccountFlow: View {
         }
     }
 
-    private func finish() {
-        model.addAccount(Account(provider: prov, email: email))
-        model.flash("Connected \(email)", icon: "checkmark", color: .green)
+    private func finish(provider: ProviderID, email addedEmail: String) {
+        model.addAccount(Account(provider: provider, email: addedEmail))
+        model.flash("Connected \(addedEmail)", icon: "checkmark", color: .green)
         reset()
         model.windowMode = .settings
     }
 
     private func reset() {
+        cancelLoopback()
         step = .pick; email = ""; apiKey = ""; claudePaste = ""
         verifier = PKCE.verifier(); state = PKCE.state(); errorText = nil; busy = false
     }
-    private func back() { step = .pick }
+    private func back() { cancelLoopback(); step = .pick }
     private func reopen() {
         if prov == .claude {
             NSWorkspace.shared.open(login.claudeAuthorizeURL(verifier: verifier, state: state))

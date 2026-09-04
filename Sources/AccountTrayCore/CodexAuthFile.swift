@@ -4,7 +4,9 @@ public enum CodexAuthFile {
     public enum ParseError: Error { case malformed }
 
     /// Serialize to the exact ~/.codex/auth.json shape, with OPENAI_API_KEY explicitly null.
-    public static func serialize(_ c: CodexCred) -> Data {
+    /// Throws rather than returning empty `Data`: the caller writes the result straight over the
+    /// Codex CLI's live auth.json, so a silent empty serialization would sign the user out.
+    public static func serialize(_ c: CodexCred) throws -> Data {
         let dict: [String: Any] = [
             "OPENAI_API_KEY": NSNull(),
             "auth_mode": "chatgpt",
@@ -16,7 +18,7 @@ public enum CodexAuthFile {
                 "refresh_token": c.refreshToken,
             ],
         ]
-        return (try? JSONSerialization.data(withJSONObject: dict, options: [.sortedKeys])) ?? Data()
+        return try JSONSerialization.data(withJSONObject: dict, options: [.sortedKeys])
     }
 
     public static func parse(_ data: Data) throws -> CodexCred {

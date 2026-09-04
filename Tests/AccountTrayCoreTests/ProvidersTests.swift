@@ -113,3 +113,13 @@ private let geminiCred = Credential.gemini(GeminiCred(
     #expect(report.staticLimits.isEmpty)
     #expect(report.buckets.count == 2)   // the primary report still succeeds
 }
+
+/// A 401/429/5xx body is not a balance document; parsing it would report a bogus figure.
+@Test func deepSeekRejectsNon200() async throws {
+    let http = StubHTTPClient()
+    http.responses["https://ds.test/user/balance"] = .init(status: 401, body: Data(#"{"error":"unauthorized"}"#.utf8))
+    let p = DeepSeekProvider(http: http, baseURL: "https://ds.test")
+    await #expect(throws: DeepSeekProvider.ProviderError.self) {
+        _ = try await p.fetchUsage(.deepseek(apiKey: "k"), account: Account(provider: .deepseek, email: "a@b.c"))
+    }
+}

@@ -1,6 +1,8 @@
 import Foundation
 
 public struct ClaudeProvider: Provider {
+    public enum ProviderError: Error { case http(Int) }
+
     public let id = ProviderID.claude
     let http: HTTPClient
     let secretStore: SecretStore
@@ -15,11 +17,13 @@ public struct ClaudeProvider: Provider {
         let c = await refreshedIfNeeded(original, account: account)
         let h = ["Authorization": "Bearer \(c.accessToken)",
                  "Content-Type": "application/json", "anthropic-beta": "oauth-2025-04-20"]
-        let (uData, _) = try await http.send(HTTPRequest(method: "GET",
+        let (uData, uStatus) = try await http.send(HTTPRequest(method: "GET",
             url: URL(string: "https://api.anthropic.com/api/oauth/usage")!, headers: h))
+        guard uStatus == 200 else { throw ProviderError.http(uStatus) }
         let (windows, extra) = try ClaudeUsageParser.parse(uData)
-        let (pData, _) = try await http.send(HTTPRequest(method: "GET",
+        let (pData, pStatus) = try await http.send(HTTPRequest(method: "GET",
             url: URL(string: "https://api.anthropic.com/api/oauth/profile")!, headers: h))
+        guard pStatus == 200 else { throw ProviderError.http(pStatus) }
         let profile = try ClaudeProfileParser.parse(pData)
         return UsageReport(plan: profile.plan, windows: windows, extra: extra, nextBilling: profile.nextBilling)
     }

@@ -7,14 +7,17 @@ final class LoginController {
     let pool = KeychainPool(store: AppEnv.secretStore)
     let http = URLSessionHTTPClient()
 
-    enum LoginError: Error { case cancelled, exchangeFailed }
+    enum LoginError: Error { case cancelled, exchangeFailed, stateMismatch }
 
     func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
     /// Claude: open browser, user pastes code#state, exchange, save.
-    func loginClaude(email: String, pastedCode: String, verifier: String) async throws {
+    /// `expectedState` is the value handed to the authorize URL — a paste whose state does not
+    /// match it is not the response to *this* request and must not be exchanged.
+    func loginClaude(email: String, pastedCode: String, verifier: String, expectedState: String) async throws {
         let (code, state) = OAuthFlows.parseManualCode(pastedCode)
-        let req = OAuthBuilders.claudeTokenExchange(code: code, verifier: verifier, state: state ?? "")
+        guard !code.isEmpty, let state, state == expectedState else { throw LoginError.stateMismatch }
+        let req = OAuthBuilders.claudeTokenExchange(code: code, verifier: verifier, state: state)
         let (data, status) = try await http.send(req)
         guard status == 200, let cred = OAuthFlows.claudeCred(fromTokenJSON: data, nowMs: nowMs(), subscriptionType: "max")
         else { throw LoginError.exchangeFailed }
@@ -34,7 +37,8 @@ final class LoginController {
         let cb = try await server.waitForCallback(timeout: 180)
         guard let code = cb.code, cb.state == state else { throw LoginError.cancelled }
         let (data, status) = try await http.send(OAuthBuilders.geminiTokenExchange(code: code, port: server.port))
-        guard status == 200, let cred = OAuthFlows.geminiCred(fromTokenJSON: data) else { throw LoginError.exchangeFailed }
+        guard status == 200, let cred = OAuthFlows.geminiCred(fromTokenJSON: data, nowMs: nowMs())
+        else { throw LoginError.exchangeFailed }
         try pool.save(.gemini(cred), for: Account(provider: .gemini, email: email))
     }
 

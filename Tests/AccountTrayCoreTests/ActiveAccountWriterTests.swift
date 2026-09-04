@@ -35,3 +35,25 @@ import Foundation
     #expect(back.accessToken == "at")
     #expect(back.lastRefresh == "2026-06-08T16:45:26Z") // carried verbatim
 }
+
+/// End-to-end for `activateCodex` on a machine that has never run Codex: the directory must be
+/// created, created private (it holds a 0600 credential), and the file must be real JSON — a
+/// serialization failure must throw rather than blank out the CLI's auth.json.
+@Test func activateCodexCreatesAPrivateDirectoryAndValidJSON() throws {
+    let root = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("aaw-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let authURL = root.appendingPathComponent(".codex/auth.json")
+
+    let writer = ActiveAccountWriter(secretStore: InMemorySecretStore(), codexAuthURL: authURL)
+    let cred = CodexCred(accessToken: "at", accountId: "acc", idToken: "id",
+                         refreshToken: "rt", lastRefresh: "2026-06-08T16:45:26Z")
+    try writer.activateCodex(cred)
+
+    let fm = FileManager.default
+    let dirPerms = try fm.attributesOfItem(atPath: authURL.deletingLastPathComponent().path)[.posixPermissions] as! NSNumber
+    #expect(dirPerms.int16Value == 0o700)
+    let filePerms = try fm.attributesOfItem(atPath: authURL.path)[.posixPermissions] as! NSNumber
+    #expect(filePerms.int16Value == 0o600)
+    #expect(try CodexAuthFile.parse(Data(contentsOf: authURL)) == cred)
+}

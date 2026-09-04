@@ -32,7 +32,8 @@ public struct AlertEvaluator: Sendable {
             if let e = ev { events.append(e) }
         }
 
-        for k in next.keys where !seen.contains(k) { next.removeValue(forKey: k) }
+        let stale = next.keys.filter { !seen.contains($0) }
+        for k in stale { next.removeValue(forKey: k) }
         return (next, events)
     }
 

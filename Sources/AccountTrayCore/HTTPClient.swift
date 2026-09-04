@@ -26,13 +26,23 @@ public struct URLSessionHTTPClient: HTTPClient {
     }
 }
 
+/// Test double. `@unchecked Sendable` is only honest because every access to `responses` goes
+/// through the lock — tests hand the same stub to concurrently running provider tasks.
 public final class StubHTTPClient: HTTPClient, @unchecked Sendable {
-    public struct Stub { public var status: Int; public var body: Data
+    public struct Stub: Sendable { public var status: Int; public var body: Data
         public init(status: Int, body: Data) { self.status = status; self.body = body } }
-    public var responses: [String: Stub] = [:]
+    private var _responses: [String: Stub] = [:]
+    private let lock = NSLock()
+    public var responses: [String: Stub] {
+        get { lock.lock(); defer { lock.unlock() }; return _responses }
+        set { lock.lock(); _responses = newValue; lock.unlock() }
+    }
     public init() {}
     public func send(_ req: HTTPRequest) async throws -> (Data, Int) {
-        guard let s = responses[req.url.absoluteString] else { return (Data(), 404) }
+        // `withLock` rather than lock()/unlock(): the latter is unavailable in async contexts.
+        guard let s = lock.withLock({ _responses[req.url.absoluteString] }) else {
+            return (Data(), 404)
+        }
         return (s.body, s.status)
     }
 }

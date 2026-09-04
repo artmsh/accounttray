@@ -18,7 +18,12 @@ public final class CachedSecretStore: SecretStore, @unchecked Sendable {
         if let cached = cache[k] { lock.unlock(); return cached }
         lock.unlock()
         let value = underlying.get(service: service, account: account)
-        lock.lock(); cache.updateValue(value, forKey: k); lock.unlock()
+        lock.lock()
+        // A set()/delete() may have completed while the underlying read was in flight; its value
+        // is newer than ours, so fill the cache only if it is still empty.
+        if let cached = cache[k] { lock.unlock(); return cached }
+        cache.updateValue(value, forKey: k)
+        lock.unlock()
         return value
     }
 

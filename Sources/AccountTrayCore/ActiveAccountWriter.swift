@@ -26,6 +26,6 @@ public struct ActiveAccountWriter {
 
     /// Atomically overwrite ~/.codex/auth.json (0600, backup, OPENAI_API_KEY null, last_refresh carried).
     public func activateCodex(_ cred: CodexCred) throws {
-        try AtomicFile.write(CodexAuthFile.serialize(cred), to: codexAuthURL)
+        try AtomicFile.write(CodexAuthFile.serialize(cred), to: codexAuthURL)   // serialize throws
     }
 }

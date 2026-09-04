@@ -8,9 +8,23 @@ import AccountTrayCore
 @main
 struct UITestHostApp: App {
     @StateObject private var model = StatusModel()
+    @State private var started = false
+
     var body: some Scene {
         WindowGroup("AccountTray Settings") {
-            WindowPanel(model: model).onAppear { AppEnv.prepareForTestingIfNeeded(); model.start() }
+            // Fail closed: without `--uitesting`, AppEnv would hand this host the real Keychain
+            // and the real config file. A test host must never touch those.
+            if AppEnv.isUITesting {
+                WindowPanel(model: model).onAppear {
+                    guard !started else { return }   // onAppear can fire again on re-layout
+                    started = true
+                    AppEnv.prepareForTestingIfNeeded()
+                    model.start()
+                }
+            } else {
+                Text("Launch this host with --uitesting.")
+                    .padding(40)
+            }
         }
     }
 }

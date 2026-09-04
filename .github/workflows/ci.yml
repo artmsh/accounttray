@@ -5,8 +5,9 @@ on:
     branches: ['**']
   pull_request:
 
+# Least privilege by default; only the release job is granted write.
 permissions:
-  contents: write   # the release job creates tags + releases
+  contents: read
 
 jobs:
   # ── Tests on every push / PR (this job is the CI badge) ──────────────────────
@@ -24,13 +25,15 @@ jobs:
       - name: Unit tests
         run: swift test
         # (XCUITest is not run in CI — it needs an interactive automation session;
-        #  it's a local/manual check. The 47 unit tests cover the core + app logic.)
+        #  it's a local/manual check. The unit suite covers the core + app logic.)
 
   # ── Release on green push to main, only when VERSION was bumped ──────────────
   release:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-15
+    permissions:
+      contents: write   # creates tags + releases
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,10 +68,13 @@ jobs:
         if: steps.check.outputs.go == 'true'
         env:
           P12_SET: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          P12_PW_SET: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
           NOTARY_SET: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_SET: ${{ secrets.NOTARY_KEY_ISSUER }}
+          NOTARY_P8_SET: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
         run: |
-          echo "HAS_SIGNING=$([ -n "$P12_SET" ] && echo true || echo false)" >> "$GITHUB_ENV"
-          echo "HAS_NOTARY=$([ -n "$NOTARY_SET" ] && echo true || echo false)" >> "$GITHUB_ENV"
+          echo "HAS_SIGNING=$([ -n "$P12_SET" ] && [ -n "$P12_PW_SET" ] && echo true || echo false)" >> "$GITHUB_ENV"
+          echo "HAS_NOTARY=$([ -n "$NOTARY_SET" ] && [ -n "$NOTARY_ISSUER_SET" ] && [ -n "$NOTARY_P8_SET" ] && echo true || echo false)" >> "$GITHUB_ENV"
 
       - name: Import Developer ID certificate
         if: steps.check.outputs.go == 'true' && env.HAS_SIGNING == 'true'

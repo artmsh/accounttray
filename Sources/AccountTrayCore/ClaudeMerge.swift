@@ -1,10 +1,19 @@
 import Foundation
 
 public enum ClaudeMerge {
+    public enum MergeError: Error {
+        /// The existing keychain blob is present but is not a JSON object. Overwriting it would
+        /// destroy whatever sibling credentials it holds, so the merge refuses instead.
+        case malformedExistingBlob
+    }
+
     /// Produce the merged keychain blob: replace only `claudeAiOauth`, keep all sibling keys.
     public static func merge(existing: Data?, newCred: ClaudeCred) throws -> Data {
         var root: [String: Any] = [:]
-        if let existing, let obj = try? JSONSerialization.jsonObject(with: existing) as? [String: Any] {
+        if let existing, !existing.isEmpty {
+            guard let obj = try? JSONSerialization.jsonObject(with: existing) as? [String: Any] else {
+                throw MergeError.malformedExistingBlob
+            }
             root = obj
         }
         var inner: [String: Any] = ["accessToken": newCred.accessToken,

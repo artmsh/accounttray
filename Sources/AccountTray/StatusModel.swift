@@ -45,7 +45,10 @@ final class StatusModel: ObservableObject {
     }
 
     /// Persist config to the active location (real path, or the throwaway file under --uitesting).
-    func persist() { try? config.save(to: AppEnv.configURL) }
+    func persist() {
+        do { try config.save(to: AppEnv.configURL) }
+        catch { NSLog("config save failed: %@", String(describing: error)) }
+    }
 
     /// Add an account (if not already present), persist, and reload usage. Centralizes the
     /// mutate→persist→refresh sequence so callers can't drift on the persist/refresh policy.
@@ -73,15 +76,28 @@ final class StatusModel: ObservableObject {
 
     func accounts(for id: ProviderID) -> [Account] { config.accounts.filter { $0.provider == id } }
 
+    /// Bumped by every `refresh()`; a refresh whose generation is stale on resume drops its
+    /// results instead of clobbering the newer ones.
+    private var refreshGeneration = 0
+
     func refresh() async {
+        refreshGeneration &+= 1
+        let generation = refreshGeneration
+        // One snapshot for both halves: add/remove during the fetch would otherwise make the
+        // usage results and the active-account detection disagree about the account list.
+        let snapshot = config.accounts
+
         let coord = UsageCoordinator(providers: providers) { [pool] acc in pool.load(for: acc) }
-        let results = await coord.fetchAll(config.accounts)
+        let results = await coord.fetchAll(snapshot)
         var active: [ProviderID: String] = [:]
         for id in ProviderID.allCases {
-            if let email = await detector.activeEmail(provider: id, candidates: accounts(for: id)) {
+            let candidates = snapshot.filter { $0.provider == id }
+            if let email = await detector.activeEmail(provider: id, candidates: candidates) {
                 active[id] = email
             }
         }
+        guard generation == refreshGeneration else { return }   // superseded while suspended
+
         self.reports = results
         self.activeByProvider = active
         self.lastRefresh = Date()
@@ -97,16 +113,28 @@ final class StatusModel: ObservableObject {
 
     func canSwitch(_ a: Account) -> Bool { ProviderCapability.of(a.provider).supportsSwitch }
 
-    func switchTo(_ a: Account) {
-        guard let cred = pool.load(for: a) else { return }
+    /// - Returns: whether the account was actually made active. Callers toast on the result;
+    ///   a missing credential or an unsupported provider is a failure, not a silent no-op.
+    @discardableResult
+    func switchTo(_ a: Account) -> Bool {
+        guard let cred = pool.load(for: a) else {
+            NSLog("switch failed: no stored credential for \(a.email)")
+            return false
+        }
         do {
             switch cred {
             case .claude(let c): try writer.activateClaude(c)
             case .codex(let c):  try writer.activateCodex(c)
-            default: return
+            default:
+                NSLog("switch failed: \(a.provider.rawValue) cannot be activated")
+                return false
             }
             Task { await refresh() }
-        } catch { NSLog("switch failed: \(error)") }
+            return true
+        } catch {
+            NSLog("switch failed: \(error)")
+            return false
+        }
     }
 
     // ── Compact-panel actions ────────────────────────────────────────────────
@@ -124,9 +152,13 @@ final class StatusModel: ObservableObject {
     func cancelSwitch() { confirmTarget = nil }
     func confirmSwitch() {
         guard let t = confirmTarget else { return }
-        switchTo(t)
+        let ok = switchTo(t)
         confirmTarget = nil
-        flash("Switched \(ProviderInfo.of(t.provider).name) → \(t.email)", icon: "checkmark", color: .green)
+        if ok {
+            flash("Switched \(ProviderInfo.of(t.provider).name) → \(t.email)", icon: "checkmark", color: .green)
+        } else {
+            flash("Could not switch to \(t.email)", icon: "xmark", color: .red)
+        }
     }
 
     func refreshAndToast() {

@@ -29,3 +29,16 @@ import Foundation
     let obj = try JSONSerialization.jsonObject(with: merged) as! [String: Any]
     #expect((obj["claudeAiOauth"] as? [String: Any])?["accessToken"] as? String == "NEW")
 }
+
+/// A blob that is present but unreadable must abort the merge: writing over it would delete the
+/// sibling credentials the merge exists to preserve.
+@Test func refusesToMergeOverAMalformedBlob() {
+    let cred = ClaudeCred(accessToken: "AT", refreshToken: nil, expiresAt: nil,
+                          scopes: [], subscriptionType: nil, rateLimitTier: nil)
+    #expect(throws: ClaudeMerge.MergeError.self) {
+        _ = try ClaudeMerge.merge(existing: Data("not json".utf8), newCred: cred)
+    }
+    #expect(throws: ClaudeMerge.MergeError.self) {
+        _ = try ClaudeMerge.merge(existing: Data("[1,2,3]".utf8), newCred: cred)
+    }
+}
