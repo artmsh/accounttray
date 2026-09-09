@@ -71,10 +71,22 @@ final class StatusBarGlyphTests: XCTestCase {
             throw XCTSkip("set GLYPH_OUT=<dir> to render the glyph sheet")
         }
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        let cases: [(String, Double, Double?)] = [
-            ("under-pace", 2, 0.21), ("on-pace", 40, 0.4),
-            ("over-pace", 50, 0.21), ("exhausted", 98, 0.5), ("no-pace", 65, nil),
-        ]
+        // `GLYPH_CASES="live=11,0.31 hot=80,0.4"` renders those instead — the menu bar can be too
+        // crowded to photograph the item in place, and reproducing the live reading here is then
+        // the only way to see what it is currently drawing.
+        let cases: [(String, Double, Double?)] = ProcessInfo.processInfo.environment["GLYPH_CASES"]
+            .map { spec in
+                spec.split(separator: " ").compactMap { one -> (String, Double, Double?)? in
+                    let parts = one.split(separator: "=")
+                    guard parts.count == 2 else { return nil }
+                    let nums = parts[1].split(separator: ",")
+                    guard let spent = Double(nums[0]) else { return nil }
+                    return (String(parts[0]), spent, nums.count > 1 ? Double(nums[1]) : nil)
+                }
+            } ?? [
+                ("under-pace", 2, 0.21), ("on-pace", 40, 0.4),
+                ("over-pace", 50, 0.21), ("exhausted", 98, 0.5), ("no-pace", 65, nil),
+            ]
         for (name, spent, elapsed) in cases {
             let img = StatusBarGlyph.image(GlanceFormat.segments(spentPercent: spent, elapsedFraction: elapsed))
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
