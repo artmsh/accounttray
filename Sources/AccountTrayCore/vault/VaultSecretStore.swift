@@ -31,7 +31,13 @@ public final class VaultSecretStore: SecretStore, @unchecked Sendable {
 
     private let vault: BitwardenVault
     private let poolService: String
+    /// Guards the in-memory map. Never held across a network call.
     private let lock = NSLock()
+    /// Serializes everything that talks to the vault. `BitwardenVault` holds an access token it
+    /// replaces on a 401, and two concurrent writers would also both see "no such item yet" and
+    /// create the same item twice. Reads never take this lock: after the warmup they never touch
+    /// the network.
+    private let vaultLock = NSLock()
     private let loaded = DispatchSemaphore(value: 0)
     private let firstLoadTimeout: TimeInterval
 
@@ -61,6 +67,8 @@ public final class VaultSecretStore: SecretStore, @unchecked Sendable {
     /// silently. A vault that is down shows as `.failed` and retries.
     private func warmup(attempt: Int = 0) {
         do {
+            vaultLock.lock()
+            defer { vaultLock.unlock() }
             try vault.unlock()
             let fetched = try vault.items(prefix: Self.namePrefix)
             lock.lock()
@@ -117,6 +125,8 @@ public final class VaultSecretStore: SecretStore, @unchecked Sendable {
     public func set(_ data: Data, service: String, account: String) throws {
         waitForFirstLoad()
         let name = Self.itemName(service: service, account: account, poolService: poolService)
+        vaultLock.lock()
+        defer { vaultLock.unlock() }
         lock.lock()
         let existing = items[name]?.id
         lock.unlock()
@@ -127,6 +137,8 @@ public final class VaultSecretStore: SecretStore, @unchecked Sendable {
     public func delete(service: String, account: String) throws {
         waitForFirstLoad()
         let name = Self.itemName(service: service, account: account, poolService: poolService)
+        vaultLock.lock()
+        defer { vaultLock.unlock() }
         lock.lock()
         let existing = items[name]?.id
         lock.unlock()
