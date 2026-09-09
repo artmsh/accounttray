@@ -66,13 +66,24 @@ public enum ClaudeActiveMarker {
         try AtomicFile.write(try enc.encode(record), to: url, backup: false)
     }
 
-    /// The active account's email as the two sources agree on it, or `nil` when neither knows.
+    /// The active account's email as the two sources agree on it, or `nil` when they cannot
+    /// establish one between them and only the keychain can say.
     ///
     /// Our own record wins while the CLI has not re-checked since the switch; the CLI wins the
     /// moment it has, because by then the user may have run `/login` themselves.
+    ///
+    /// It takes *both* to answer, and each missing half is a different way of being wrong:
+    ///
+    /// - No CLI marker: nothing to age the record against, so a switch made outside AccountTray
+    ///   would never be noticed and a seeded record would stay authoritative forever.
+    /// - No switch record: the CLI's marker still names the account from before AccountTray's
+    ///   switch — that is exactly the state a switch leaves behind — and nothing contradicts it.
+    ///
+    /// Either way the caller falls back to the authoritative read, which costs a prompt and then
+    /// writes the record that stops the next one.
     public static func resolve(cli: CLIMarker, ours: SwitchRecord?) -> String? {
-        guard let ours else { return cli.email }
+        guard let email = cli.email, let ours else { return nil }
         guard let fetched = cli.profileFetchedAt else { return ours.email }
-        return fetched > ours.at ? (cli.email ?? ours.email) : ours.email
+        return fetched > ours.at ? email : ours.email
     }
 }

@@ -32,18 +32,18 @@ public struct ActiveDetector: Sendable {
             // there's no candidate — no candidate, no read, no prompt.
             guard candidates.contains(where: { $0.provider == .claude }) else { return nil }
             // The cheap, prompt-free answer first: the CLI's own `~/.claude.json` marker,
-            // reconciled with the switch AccountTray last made. It is right whenever the CLI has
-            // logged in or re-checked its profile since that switch, which is the ordinary case —
-            // and being right there is what keeps a keychain prompt off every refresh.
+            // reconciled with the switch AccountTray last made.
+            //
+            // It takes both halves to answer — see `ClaudeActiveMarker.resolve`, which returns
+            // nil rather than a guess when either is missing. A missing half costs one
+            // authoritative read, which then writes the record: prompt once, not once per refresh.
             if let email = ClaudeActiveMarker.resolve(cli: ClaudeActiveMarker.readCLIMarker(at: claudeConfigURL),
                                                       ours: ClaudeActiveMarker.readSwitchRecord(at: claudeSwitchRecordURL)),
                let match = candidates.first(where: { $0.provider == .claude && $0.email == email }) {
                 return match.email
             }
-            // Nothing on disk matched a configured account: fall back to the authoritative read —
-            // the CLI's keychain item, resolved through /api/oauth/profile. This is the path that
-            // can prompt, and it now runs only when the marker is missing or names an account
-            // AccountTray does not manage.
+            // The authoritative read: the CLI's keychain item, resolved through
+            // /api/oauth/profile. This is the path that can prompt.
             guard let blob = nativeStore.get(service: claudeService, account: claudeAccount),
                   let active = ClaudeMerge.extractCred(from: blob) else { return nil }
             // Identity match via /api/oauth/profile, per spec — NOT raw accessToken equality.
@@ -56,7 +56,15 @@ public struct ActiveDetector: Sendable {
                   status == 200,
                   let email = try? ClaudeProfileParser.parse(data).email
             else { return nil }
-            return candidates.first { $0.provider == .claude && $0.email == email }?.email
+            guard let match = candidates.first(where: { $0.provider == .claude && $0.email == email })
+            else { return nil }
+            // Seed the record from what was just verified, so the next refresh takes the cheap
+            // path. Self-healing on purpose: this is what makes the record's absence — a failed
+            // write, a fresh install, a switch made by an older build — cost one prompt, not one
+            // per refresh forever.
+            try? ClaudeActiveMarker.writeSwitchRecord(.init(email: match.email, at: Date()),
+                                                      to: claudeSwitchRecordURL)
+            return match.email
         case .codex:
             let pooled: [(email: String, id: String)] = candidates.compactMap { a in
                 if case let .codex(c)? = pool.load(for: a) { return (a.email, c.accountId) }

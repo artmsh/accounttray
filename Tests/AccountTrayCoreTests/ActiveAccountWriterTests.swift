@@ -8,13 +8,20 @@ import Foundation
     let existing = #"{"claudeAiOauth":{"accessToken":"OLD"},"mcpOAuth":{"gh":1}}"#
     try store.set(Data(existing.utf8), service: "Claude Code-credentials", account: "art")
 
-    let writer = ActiveAccountWriter(secretStore: store, claudeAccount: "art")
-    try writer.activateClaude(ClaudeCred(accessToken: "NEW", scopes: []))
+    let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("writer-\(UUID().uuidString)")
+    let record = dir.appendingPathComponent("active-claude.json")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let writer = ActiveAccountWriter(secretStore: store, claudeAccount: "art", claudeSwitchRecordURL: record)
+    try writer.activateClaude(ClaudeCred(accessToken: "NEW", scopes: []), email: "new@x")
 
     let blob = store.get(service: "Claude Code-credentials", account: "art")!
     let obj = try JSONSerialization.jsonObject(with: blob) as! [String: Any]
     #expect((obj["claudeAiOauth"] as! [String: Any])["accessToken"] as? String == "NEW")
     #expect(obj["mcpOAuth"] != nil) // preserved
+
+    // The switch is recorded, because detection reads that record instead of re-reading — and
+    // re-prompting for — this keychain item on every refresh.
+    #expect(ClaudeActiveMarker.readSwitchRecord(at: record)?.email == "new@x")
 }
 
 @Test func activateCodexWritesAtomicAuthJson() throws {

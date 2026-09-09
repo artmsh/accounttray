@@ -108,25 +108,49 @@ private struct TokenKeyedProfileClient: HTTPClient {
 
 // MARK: - the prompt-free path
 
-/// The whole point of the marker: when the CLI's own `~/.claude.json` names an account
-/// AccountTray manages, detection answers from that file — no read of the CLI's keychain item,
-/// and so no keychain prompt on an app whose signature changes with every build. The native store
-/// here is empty and the HTTP client refuses everything; a detector that touched either would
-/// return nil.
-@Test func detectsActiveClaudeFromCLIMarkerWithoutTouchingTheKeychain() async throws {
+/// The whole point of the marker: once both halves are on disk, detection answers from them —
+/// no read of the CLI's keychain item, and so no keychain prompt on an app whose signature
+/// changes with every build. The native store here is empty and the HTTP client refuses
+/// everything; a detector that touched either would return nil.
+@Test func detectsActiveClaudeFromDiskWithoutTouchingTheKeychain() async throws {
     let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("marker-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
     let cliConfig = dir.appendingPathComponent(".claude.json")
-    try Data(#"{"oauthAccount":{"emailAddress":"two@x","profileFetchedAt":1788923546004}}"#.utf8)
+    let record = dir.appendingPathComponent("active-claude.json")
+    try Data(#"{"oauthAccount":{"emailAddress":"two@x","profileFetchedAt":\#(Int(Date().timeIntervalSince1970 * 1000))}}"#.utf8)
         .write(to: cliConfig)
+    try ClaudeActiveMarker.writeSwitchRecord(.init(email: "two@x", at: Date().addingTimeInterval(-60)), to: record)
 
     let det = ActiveDetector(pool: KeychainPool(store: InMemorySecretStore()),
                              nativeStore: InMemorySecretStore(),
                              http: StubHTTPClient(),           // answers 404 to everything
                              claudeAccount: "art",
                              claudeConfigURL: cliConfig,
-                             claudeSwitchRecordURL: dir.appendingPathComponent("active-claude.json"))
+                             claudeSwitchRecordURL: record)
+    let candidates = [Account(provider: .claude, email: "one@x"), Account(provider: .claude, email: "two@x")]
+    #expect(await det.activeEmail(provider: .claude, candidates: candidates) == "two@x")
+}
+
+/// With no `~/.claude.json` to age it against, a seeded record must not become permanently
+/// authoritative: a switch made outside AccountTray would never be noticed again.
+@Test func aRecordAloneIsNotTrustedWithoutACLIMarker() async throws {
+    let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("recordonly-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let record = dir.appendingPathComponent("active-claude.json")
+    try ClaudeActiveMarker.writeSwitchRecord(.init(email: "one@x", at: Date()), to: record)
+
+    let store = InMemorySecretStore()
+    try store.set(Data(#"{"claudeAiOauth":{"accessToken":"AT2"}}"#.utf8),
+                  service: "Claude Code-credentials", account: "art")
+    let http = StubHTTPClient()
+    http.responses["https://api.anthropic.com/api/oauth/profile"] = .init(status: 200, body: Data(profileJSON(email: "two@x").utf8))
+
+    let det = ActiveDetector(pool: KeychainPool(store: InMemorySecretStore()), nativeStore: store, http: http,
+                             claudeAccount: "art",
+                             claudeConfigURL: dir.appendingPathComponent("absent.json"),
+                             claudeSwitchRecordURL: record)
     let candidates = [Account(provider: .claude, email: "one@x"), Account(provider: .claude, email: "two@x")]
     #expect(await det.activeEmail(provider: .claude, candidates: candidates) == "two@x")
 }
@@ -169,4 +193,36 @@ private struct TokenKeyedProfileClient: HTTPClient {
                              claudeAccount: "art", claudeConfigURL: cliConfig, claudeSwitchRecordURL: record)
     let candidates = [Account(provider: .claude, email: "one@x"), Account(provider: .claude, email: "two@x")]
     #expect(await det.activeEmail(provider: .claude, candidates: candidates) == "one@x")
+}
+
+/// The regression the record guards against: AccountTray switched to two@x, but the CLI's JSON
+/// still names one@x because the CLI has not re-checked since. With no switch record — a fresh
+/// install, or a switch made by a build older than the record — the marker must NOT be believed;
+/// the authoritative read is what says two@x.
+@Test func withoutASwitchRecordTheCLIMarkerIsNotTrusted() async throws {
+    let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("norecord-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let cliConfig = dir.appendingPathComponent(".claude.json")
+    let record = dir.appendingPathComponent("active-claude.json")
+    try Data(#"{"oauthAccount":{"emailAddress":"one@x","profileFetchedAt":1788923546004}}"#.utf8).write(to: cliConfig)
+
+    let store = InMemorySecretStore()
+    try store.set(Data(#"{"claudeAiOauth":{"accessToken":"AT2"}}"#.utf8),
+                  service: "Claude Code-credentials", account: "art")
+    let http = StubHTTPClient()
+    http.responses["https://api.anthropic.com/api/oauth/profile"] = .init(status: 200, body: Data(profileJSON(email: "two@x").utf8))
+
+    let det = ActiveDetector(pool: KeychainPool(store: InMemorySecretStore()), nativeStore: store, http: http,
+                             claudeAccount: "art", claudeConfigURL: cliConfig, claudeSwitchRecordURL: record)
+    let candidates = [Account(provider: .claude, email: "one@x"), Account(provider: .claude, email: "two@x")]
+    #expect(await det.activeEmail(provider: .claude, candidates: candidates) == "two@x")
+
+    // …and it seeds the record from what it just verified, so the next refresh needs no keychain
+    // read at all. One prompt, not one per refresh.
+    #expect(ClaudeActiveMarker.readSwitchRecord(at: record)?.email == "two@x")
+    let offline = ActiveDetector(pool: KeychainPool(store: InMemorySecretStore()),
+                                 nativeStore: InMemorySecretStore(), http: StubHTTPClient(),
+                                 claudeAccount: "art", claudeConfigURL: cliConfig, claudeSwitchRecordURL: record)
+    #expect(await offline.activeEmail(provider: .claude, candidates: candidates) == "two@x")
 }

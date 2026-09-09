@@ -16,15 +16,23 @@ it logs into non-interactively at launch with a password read from a file — th
 | Read | Owner | With a vault |
 |---|---|---|
 | The app's own pool (`dev.corevector.accounttray`) — every account, every refresh | AccountTray | **Vault. No keychain, no prompt.** |
-| The active-Claude marker, every refresh | Claude CLI | **`~/.claude.json`. No keychain, no prompt.** |
+| Which Claude account is active, every refresh | Claude CLI | **`~/.claude.json`. No keychain, no prompt** — after the first detection seeds AccountTray's own record |
 | `Claude Code-credentials`, on a Claude switch | Claude CLI | Still the Keychain — one prompt, on a button the user pressed |
-| `Claude Code-credentials`, when the marker names an unmanaged account | Claude CLI | Still the Keychain — only when the marker cannot answer |
+| `Claude Code-credentials`, when the two markers disagree or one is missing | Claude CLI | Still the Keychain — the authoritative read, which then re-seeds the record |
 
 The Claude CLI's own keychain item cannot move: the CLI reads it from the Keychain and nowhere
 else, and interoperating with it is the entire point of the switch feature. What the vault plus the
 `~/.claude.json` marker achieve is that the **steady state is prompt-free** — the periodic refresh
 touches no keychain item at all — and the remaining prompt is attached to an explicit "Use this
 account" click.
+
+Detection takes two markers, never one: the CLI's `~/.claude.json` (which names the previous
+account until the CLI re-checks its profile, so it lags every switch AccountTray makes) and
+AccountTray's own `~/.config/account-tray/active-claude.json` (which records what it last
+activated). `profileFetchedAt` decides between them — a profile the CLI fetched after our switch
+wins, because by then the user may have run `/login` themselves. With either half missing,
+AccountTray does the authoritative keychain read instead of guessing, and writes the record from
+what it found: that costs one prompt, once, not one per refresh.
 
 If you also want *that* prompt to stop recurring, the fix is not the vault: it is a **stable code
 signature**, so the ACL you approve once stays valid across updates. A self-signed certificate is
