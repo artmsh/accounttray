@@ -284,7 +284,8 @@ struct RowVM {
     // gemini optional static RPM/RPD/TPM/TPD ceilings (gcpProject-gated)
     let staticLimits: [StaticLimitVM]
     // money
-    let extra: String?         // "$3.20" overage
+    let extra: String?         // "$3.20" overage spent this month
+    let extraLimit: String?    // "$50.00" monthly ceiling, when the provider reports one
     let credits: String?       // "$12.40" balance
     let renews: String?        // next billing date
 
@@ -294,12 +295,14 @@ struct RowVM {
             kind = .loading; plan = nil
             h5remaining = nil; h5reset = nil; h5usedPct = nil; h5elapsed = nil
             weekRemaining = nil; weekReset = nil; weekUsedPct = nil; weekElapsed = nil
-            buckets = []; staticLimits = []; extra = nil; credits = nil; renews = nil
+            buckets = []; staticLimits = []; extra = nil; extraLimit = nil
+            credits = nil; renews = nil
         case .failure:
             kind = .failed; plan = nil
             h5remaining = nil; h5reset = nil; h5usedPct = nil; h5elapsed = nil
             weekRemaining = nil; weekReset = nil; weekUsedPct = nil; weekElapsed = nil
-            buckets = []; staticLimits = []; extra = nil; credits = nil; renews = nil
+            buckets = []; staticLimits = []; extra = nil; extraLimit = nil
+            credits = nil; renews = nil
         case .success(let r):
             plan = r.plan
             // windows: pick a 5-hour-ish and a weekly-ish, else by order.
@@ -314,9 +317,21 @@ struct RowVM {
             } ?? (r.windows.count > 1 ? r.windows[1] : nil)
 
             // money
-            if let e = r.extra, e.isEnabled, let used = e.usedCredits, used > 0 {
-                extra = Tray.money(used, e.currency)
-            } else { extra = nil }
+            // Extra usage reads as spend *against a ceiling*: an enabled account with nothing
+            // spent yet still has a limit worth showing, so the figure is gated on `isEnabled`
+            // rather than on the spend. Only when the provider reports no ceiling does the row
+            // fall back to spend alone — and then a zero spend has nothing to say.
+            if let e = r.extra, e.isEnabled {
+                let used = e.usedCredits ?? 0
+                if let limit = e.monthlyLimit {
+                    extra = Tray.money(used, e.currency)
+                    extraLimit = Tray.money(limit, e.currency)
+                } else if used > 0 {
+                    extra = Tray.money(used, e.currency); extraLimit = nil
+                } else {
+                    extra = nil; extraLimit = nil
+                }
+            } else { extra = nil; extraLimit = nil }
             if let bal = r.balance.first {
                 credits = Tray.money(bal.total, bal.currency)
             } else { credits = nil }
