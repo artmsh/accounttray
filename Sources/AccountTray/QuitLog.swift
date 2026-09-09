@@ -38,8 +38,17 @@ enum QuitLog {
         return name.isEmpty ? nil : name
     }
 
+    /// Local time with its UTC offset: the log is read against "the icon vanished around 15:55",
+    /// and a UTC stamp would put a timezone conversion between the reader and that match.
+    private static let stampFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ssZ"
+        return f
+    }()
+
     static func record(_ reason: String, to url: URL = fileURL, now: Date = Date()) {
-        let stamp = ISO8601DateFormatter().string(from: now)
+        let stamp = stampFormatter.string(from: now)
         let line = "\(stamp) terminating — \(reason)\n"
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                  withIntermediateDirectories: true)
