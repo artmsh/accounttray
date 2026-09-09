@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Ignoring SIGINT/SIGTERM in a test process would leave `swift test` un-interruptible, and
         // a signal would append to the user's real quit.log.
         if !AppEnv.isUnitTesting { QuitLog.installSignalHandlers() }
+        QuitLog.startWatchingActivations()
         model.start()
         setupStatusItem()
         // QA seam: bring up the usage window without the menu-bar dance, so the real app (not
@@ -209,7 +210,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// current event while AppKit asks whether it may terminate, and is gone by the time the app
     /// actually tears down.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        QuitLog.record(QuitLog.reason(event: NSAppleEventManager.shared().currentAppleEvent))
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        QuitLog.record(QuitLog.reason(event: event)
+                       + " — " + QuitLog.context(senderPID: QuitLog.senderPID(event: event)))
         return .terminateNow
     }
 
