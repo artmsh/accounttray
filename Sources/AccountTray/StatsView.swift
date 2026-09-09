@@ -48,7 +48,7 @@ struct StatsView: View {
                 .font(.system(size: 13, weight: .semibold)).tracking(-0.2)
                 .foregroundStyle(t.text)
             if let since = model.summary?.since {
-                Text("since \(Tray.shortDate(since))")
+                Text("since \(Fmt.day(since))")
                     .font(.system(size: 11)).foregroundStyle(t.text3)
             }
             Spacer(minLength: 8)
@@ -192,6 +192,9 @@ struct StatsView: View {
                 note(t, "No published rates for \(unpriced) — those tokens are counted but not costed. "
                      + "Add rates to ~/.config/account-tray/pricing.json to include them.")
             }
+            note(t, "Claude Code logs subagent turns inside the parent transcript, so its "
+                 + "sub-sessions are folded into the session counts; Codex records them "
+                 + "separately.")
             note(t, "Cost is API-equivalent: what the tokens would bill at list price, not what a "
                  + "subscription charged. Model time counts only what a CLI recorded itself.")
         }
@@ -267,4 +270,10 @@ enum Fmt {
     }
 
     static func percent(_ f: Double) -> String { String(format: "%.0f%%", f * 100) }
+
+    private static let dayFmt: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "MMM d, yyyy"; return f
+    }()
+    /// "Mar 18, 2025" — a lifetime window spans years, so the year has to be there.
+    static func day(_ date: Date) -> String { dayFmt.string(from: date) }
 }

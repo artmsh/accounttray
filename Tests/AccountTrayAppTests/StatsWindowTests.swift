@@ -1,6 +1,7 @@
 import XCTest
 import AppKit
 import SwiftUI
+import AccountTrayCore
 @testable import AccountTray
 
 /// The usage window is the app's only *resizable* window, which is exactly the surface where
@@ -13,6 +14,11 @@ final class StatsWindowTests: XCTestCase {
         let delegate = AppDelegate()
         delegate.applicationDidFinishLaunching(
             Notification(name: NSApplication.didFinishLaunchingNotification))
+        // These tests are about the window, not the scanner: point the model at no roots and
+        // no cache file so `swift test` never reads ~/.claude or rewrites the user's real cache.
+        delegate.statsModel = StatsModel(
+            roots: .init(claudeProjects: nil, codexSessions: nil, geminiTmp: nil),
+            cacheURL: nil, pricingURL: nil)
         return delegate
     }
 

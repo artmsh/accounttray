@@ -6,7 +6,9 @@ import AccountTrayCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = StatusModel()
-    let statsModel = StatsModel()
+    /// `var` so tests can substitute a hermetic model (empty roots, no cache file) before
+    /// opening the window — the default one scans the real home directory.
+    var statsModel = StatsModel()
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var settingsController: NSWindowController?
