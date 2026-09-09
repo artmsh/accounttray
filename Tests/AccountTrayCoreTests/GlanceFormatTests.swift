@@ -24,6 +24,49 @@ final class GlanceFormatTests: XCTestCase {
         XCTAssertEqual(GlanceFormat.text(spentPercent: -5, elapsedFraction: nil), "0%")
     }
 
+    // MARK: - Menu-bar gauge segments
+
+    func testUnderPaceSplitsSpentHeadroomAndUnreached() {
+        let s = GlanceFormat.segments(spentPercent: 2, elapsedFraction: 0.21)
+        XCTAssertEqual(s.lead, 0.02, accuracy: 1e-9)
+        XCTAssertEqual(s.gap, 0.19, accuracy: 1e-9)
+        XCTAssertEqual(s.tail, 0.79, accuracy: 1e-9)
+        XCTAssertFalse(s.aheadOfPace)
+    }
+
+    func testOverPaceKeepsEverySegmentNonNegative() {
+        // The direction a signed `elapsed - spent` bar would break on.
+        let s = GlanceFormat.segments(spentPercent: 50, elapsedFraction: 0.21)
+        XCTAssertEqual(s.lead, 0.21, accuracy: 1e-9)
+        XCTAssertEqual(s.gap, 0.29, accuracy: 1e-9)
+        XCTAssertEqual(s.tail, 0.50, accuracy: 1e-9)
+        XCTAssertTrue(s.aheadOfPace)
+    }
+
+    func testSegmentsAlwaysFillTheBar() {
+        for spent in stride(from: -20.0, through: 130.0, by: 7) {
+            for elapsed in [nil, -0.2, 0, 0.33, 1, 1.4] as [Double?] {
+                let s = GlanceFormat.segments(spentPercent: spent, elapsedFraction: elapsed)
+                XCTAssertGreaterThanOrEqual(min(s.lead, s.gap, s.tail), 0, "\(spent)/\(elapsed as Any)")
+                XCTAssertEqual(s.lead + s.gap + s.tail, 1, accuracy: 1e-9, "\(spent)/\(elapsed as Any)")
+            }
+        }
+    }
+
+    func testNoPaceMarkLeavesNoGap() {
+        let s = GlanceFormat.segments(spentPercent: 87, elapsedFraction: nil)
+        XCTAssertEqual(s.lead, 0.87, accuracy: 1e-9)
+        XCTAssertEqual(s.gap, 0)
+        XCTAssertEqual(s.tail, 0.13, accuracy: 1e-9)
+    }
+
+    func testExhaustedQuotaLeavesNothingUnreached() {
+        let s = GlanceFormat.segments(spentPercent: 100, elapsedFraction: 0.4)
+        XCTAssertEqual(s.tail, 0)
+        XCTAssertEqual(s.gap, 0.6, accuracy: 1e-9)
+        XCTAssertTrue(s.aheadOfPace)
+    }
+
     func testElapsedFractionFromReset() {
         let now = Date()
         let e = GlanceFormat.elapsedFraction(resetsAt: now.addingTimeInterval(4 * 3600),

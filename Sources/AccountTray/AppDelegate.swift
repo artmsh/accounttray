@@ -41,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self else { return }
-                self.updateButton(self.model.glance)
+                self.updateButton(self.model.glances)
             }
 
         let menuVC = NSHostingController(
@@ -64,43 +64,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         popover = pop
     }
 
-    private func updateButton(_ glance: (text: String, remaining: Double)?) {
+    /// The item is image-only in both states: the glance is a bar now, so there is no title to set
+    /// and no second width driver fighting the `variableLength` item. The reading the bars replaced
+    /// moves to the tooltip and the accessibility label, where it is still reachable.
+    private func updateButton(_ glances: [StatusModel.Glance]) {
         guard let button = statusItem?.button else { return }
-        if let g = glance {
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
-                .foregroundColor: NSColor.white,
-            ]
-            button.attributedTitle = NSAttributedString(string: "\(g.text) ", attributes: attrs)
-            button.image = claudeMarkImage()
-            button.imagePosition = .imageTrailing
-        } else {
-            button.attributedTitle = NSAttributedString(string: "")
-            button.image = gaugeImage()
-            button.imagePosition = .imageOnly
+        button.attributedTitle = NSAttributedString(string: "")
+        button.imagePosition = .imageOnly
+        let rows = glances.compactMap { g in
+            StatusBarGlyph.Mark.of(g.provider).map {
+                StatusBarGlyph.Row(mark: $0, segments: g.segments)
+            }
         }
-    }
-
-    /// The Claude provider chip (rounded square + "C") rasterized for the status bar.
-    /// Not a template image — the mark keeps its brand fill next to the white glance text.
-    private func claudeMarkImage() -> NSImage {
-        let sz: CGFloat = 14
-        let img = NSImage(size: NSSize(width: sz, height: sz))
-        img.lockFocus()
-        let info = ProviderInfo.of(.claude)
-        let rect = NSRect(x: 0, y: 0, width: sz, height: sz)
-        let path = NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4)
-        NSColor(srgbRed: 0xC2 / 255, green: 0x61 / 255, blue: 0x3F / 255, alpha: 1).setFill()
-        path.fill()
-        let letter = NSAttributedString(string: info.mark, attributes: [
-            .font: NSFont.systemFont(ofSize: sz * 0.62, weight: .heavy),
-            .foregroundColor: NSColor.white,
-        ])
-        let ls = letter.size()
-        letter.draw(at: NSPoint(x: (sz - ls.width) / 2, y: (sz - ls.height) / 2))
-        img.unlockFocus()
-        img.isTemplate = false
-        return img
+        guard !rows.isEmpty else {
+            button.image = gaugeImage()
+            button.toolTip = nil
+            button.setAccessibilityLabel("AccountTray")
+            return
+        }
+        button.image = StatusBarGlyph.image(rows)
+        // Named per row: two anonymous bars would leave the tooltip saying which is which and the
+        // accessibility label not saying it at all.
+        let reading = glances
+            .map { "\(ProviderInfo.of($0.provider).name) \($0.text)" }
+            .joined(separator: " · ")
+        button.toolTip = reading
+        button.setAccessibilityLabel(reading)
     }
 
     private func gaugeImage() -> NSImage {

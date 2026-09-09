@@ -180,15 +180,29 @@ final class StatusModel: ObservableObject {
         }
     }
 
-    /// Active Claude account (or first Claude) for the menu-bar glance.
-    var activeClaudeAccount: Account? {
-        config.accounts.first { $0.provider == .claude && isActive($0) }
-            ?? config.accounts.first { $0.provider == .claude }
+    /// Active account for a provider (or the first one configured) — whose numbers the menu bar
+    /// speaks for. Switching accounts changes what the tray reports, which is the point.
+    func activeAccount(_ id: ProviderID) -> Account? {
+        config.accounts.first { $0.provider == id && isActive($0) }
+            ?? config.accounts.first { $0.provider == id }
     }
-    /// Menu-bar glance: spent percent plus a pace bracket — "15%[+5]" (see `GlanceFormat`).
-    /// The 5h remaining fraction rides along for callers that want to tint by headroom.
-    var glance: (text: String, remaining: Double)? {
-        guard let a = activeClaudeAccount, case .success(let report)? = reports[a] else { return nil }
+
+    /// What one menu-bar row draws: the 5h window's spend against the clock. The bar renders the
+    /// `segments`; `text` ("15%[+5]") survives as the button's tooltip and accessibility label,
+    /// because a picture alone leaves VoiceOver with nothing to say.
+    struct Glance {
+        let provider: ProviderID
+        let text: String
+        let segments: GlanceFormat.Segments
+    }
+
+    /// The rows the tray stacks, in a fixed order rather than by whoever reported first — a gauge
+    /// whose rows swap places between refreshes cannot be read at a glance. Providers with no
+    /// usable report are dropped, so the item shrinks to what it can actually say.
+    var glances: [Glance] { [.claude, .codex].compactMap(glance(for:)) }
+
+    func glance(for id: ProviderID) -> Glance? {
+        guard let a = activeAccount(id), case .success(let report)? = reports[a] else { return nil }
         guard let w = report.windows.first(where: { win in
             let l = win.label.lowercased()
             return ["5", "hour", "5h", "5-hour"].contains { l.contains($0) }
@@ -197,7 +211,9 @@ final class StatusModel: ObservableObject {
         let elapsed = GlanceFormat.elapsedFraction(
             resetsAt: w.resetsAt,
             windowSeconds: GlanceFormat.windowSeconds(forLabel: w.label))
-        return (GlanceFormat.text(spentPercent: spent, elapsedFraction: elapsed), 1 - spent / 100)
+        return Glance(provider: id,
+                      text: GlanceFormat.text(spentPercent: spent, elapsedFraction: elapsed),
+                      segments: GlanceFormat.segments(spentPercent: spent, elapsedFraction: elapsed))
     }
 
     /// Detect a window that just reset (was busy, now near-empty) and notify once.

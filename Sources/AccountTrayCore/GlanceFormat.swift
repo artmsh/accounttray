@@ -35,6 +35,37 @@ public enum GlanceFormat {
         return "\(spent)%[\(delta >= 0 ? "+" : "-")\(abs(delta))]"
     }
 
+    /// The three stretches of the menu-bar gauge, as fractions of the bar that always sum to 1.
+    ///
+    /// `[**---====]` — spend runs to `spent`, the clock's pace mark sits at `elapsed`, and the two
+    /// are rarely equal. `lead` is the stretch both agree on, `gap` is the disagreement between
+    /// them, and `tail` is what neither has reached. Which side the gap falls on is the whole
+    /// signal, so it is reported rather than inferred from a sign: `aheadOfPace` means the gap is
+    /// quota burnt faster than the clock (the alarming direction), otherwise it is unused headroom.
+    ///
+    /// Taking `min`/`max` rather than a signed difference is what keeps all three non-negative in
+    /// both directions — a `elapsed - spent` bar goes negative the moment spending runs hot, which
+    /// is exactly when the gauge has to stay readable.
+    public struct Segments: Equatable {
+        public let lead: Double
+        public let gap: Double
+        public let tail: Double
+        public let aheadOfPace: Bool
+        public init(lead: Double, gap: Double, tail: Double, aheadOfPace: Bool) {
+            self.lead = lead; self.gap = gap; self.tail = tail; self.aheadOfPace = aheadOfPace
+        }
+    }
+
+    /// No reset time means no pace mark: the bar degrades to spent-vs-remaining with an empty gap,
+    /// rather than inventing a projection out of a window length nobody reported.
+    public static func segments(spentPercent: Double, elapsedFraction: Double?) -> Segments {
+        let s = min(max(spentPercent, 0), 100) / 100
+        guard let e = elapsedFraction.map({ min(max($0, 0), 1) }) else {
+            return Segments(lead: s, gap: 0, tail: 1 - s, aheadOfPace: false)
+        }
+        return Segments(lead: min(s, e), gap: abs(s - e), tail: 1 - max(s, e), aheadOfPace: s > e)
+    }
+
     private static func firstNumber(in s: String) -> Double? {
         var digits = ""
         for ch in s {

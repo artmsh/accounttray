@@ -578,3 +578,72 @@ from SwiftUI (`ImageRenderer`), so the artwork stays a diffable source file.
   under white 0.11; fills carry a soft same-hue glow.
 - Strokes are sized to survive the 32 px rung: at that size the icon reads as a green ring, which
   is the intended silhouette.
+
+## Menu-Bar Item
+
+`Sources/AccountTray/StatusBarGlyph.swift` composes one image — brand mark, then gauge — and the
+status item is `.imageOnly`. One image rather than image + title: a `variableLength` item with both
+has two independent width drivers, the same class of fight documented for the popover's window.
+
+- **Layout** one row per provider, stacked: 10 pt mark · 3 pt gap · 24 × 4 pt bar, capsule ends
+  (`radius = height / 2`), 11 pt row pitch. Claude on top, Codex under it — a fixed order, because
+  a gauge whose rows swap places between refreshes cannot be read at a glance. Rows stack rather
+  than run side by side because the menu bar is scarce horizontally and free vertically: the item
+  is 37 pt wide whether it carries one provider or two. The bar is sized to sit beside the mark,
+  not to be measured off — a menu-bar gauge is read as a proportion.
+- **Marks** official brand symbols, carried as SVG path data in source and parsed by AppKit itself
+  (`_NSSVGImageRep`) — no path parser, no bundled resource, and the artwork stays diffable, the
+  same rule as `Tools/MakeAppIcon.swift`.
+  - Claude (Wikimedia Commons, CC0) filled **#D97757**, the published brand value; deliberately
+    **not** a template image and not theme-adaptive, because a brand mark that recolours with the
+    system appearance stops being one. `ProviderInfo.of(.claude)` — the popover's chip — now
+    carries the same hex; it had drifted to #C2613F.
+  - OpenAI (Wikimedia Commons, public domain) for Codex. Monochrome by design, so unlike Claude's
+    it *is* drawn against the appearance — `Tokens.text`, #F4F4F6 dark / #1D1D1F light. Following
+    the appearance is what keeps this one on-brand.
+- **Gauge** three stretches summing to 1 (`GlanceFormat.segments`), replacing the old `2%[+19]`
+  text. Spend runs to `spent`; the clock's pace mark sits at `elapsed`; `lead` is where the two
+  agree, `gap` is the disagreement, `tail` is what neither reached.
+
+  | stretch | when behind pace | when ahead of pace |
+  | --- | --- | --- |
+  | `lead` | 0 → spend, `Tray.status(remaining:)` | 0 → pace mark, `Tray.status(remaining:)` |
+  | `gap` | spend → pace, **`Tray.pace`** — headroom | pace → spend, `Tokens.red` — burning hot |
+  | `tail` | pace → 1, `Tokens.track` | spend → 1, `Tokens.track` |
+
+  `min`/`max` rather than a signed `elapsed − spent`: the signed form goes negative exactly when
+  spending runs hot, which is when the gauge most has to stay readable.
+- **`Tray.pace(remaining:_:)`** the headroom tint: `Tray.status` lifted toward white (55 % dark,
+  45 % light), *not* faded with alpha. It has to read as the same fuel in a different state, and it
+  has to survive on a translucent popover and on a menu bar whose ground is somebody's wallpaper —
+  where an alpha-faded green just goes muddy. Derived from `status`, so the pale tint follows the
+  bar into amber and red rather than being a fixed green.
+- **Pace notch** 1 pt punched *clear* (blend mode `.clear`) at the lead/gap boundary, so the menu
+  bar shows through. It exists because `Tray.status` is already red near exhaustion, where the two
+  stretches would otherwise merge into one red bar and lose the pace mark. Suppressed when either
+  side is under 2 pt — down there it reads as a nick in the cap, not a boundary.
+- **Colour rule** unchanged from the meters and the app icon: keyed off the fraction **remaining**,
+  green → amber → red, resolved through `Tokens` against the appearance read *inside* the
+  `NSImage(size:flipped:)` handler. That handler re-runs per backing scale and per appearance, so
+  the gauge follows a light/dark switch with no observer and stays crisp on Retina; `lockFocus`
+  would bake one rasterization at one appearance.
+- **The numbers survive** as the button's `toolTip` and accessibility label — one reading per row,
+  named ("Claude Code 11%[+22] · Codex 4%[+30]"), because two anonymous bars leave the tooltip not
+  saying which is which and VoiceOver not saying it at all.
+- **No data yet** falls back to the monochrome template gauge glyph, as before.
+
+### Popover meters
+
+`MeterBar` reads the same way when given a `pace`: the same three stretches, the same colours, the
+same 1 pt boundary — punched with `.blendMode(.destinationOut)` inside a `.compositingGroup()`
+rather than painted, because the popover's ground is translucent material and no "divider colour"
+is right against it. A window that looks alarming in the menu bar has to look alarming when the
+popover is opened to find out why. `RowVM.h5elapsed` / `.weekElapsed` carry the mark; Gemini's
+rolling buckets report no window length, so they pass nil and stay the plain two-part meter.
+
+### Reviewing it
+
+`GLYPH_OUT=<dir> swift test --filter StatusBarGlyphTests` writes the states × both appearances at
+8×; `GLYPH_CASES="live=11,0.31"` renders specific readings instead. The status item can be parked
+where the menu bar has no room for it — under the notch, or behind the frontmost app's menu titles
+— and is then not screenshottable at all, so the PNG sheet is the only reliable look at it.
