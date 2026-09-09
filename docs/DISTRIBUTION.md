@@ -3,7 +3,7 @@
 Local dev builds (`./packaging/bundle.sh`) stay ad-hoc signed by default — nothing
 below is required to build and run AccountTray on your own machine.
 
-CI releases (`.github/workflows/ci.yml`, `release` job) sign with a Developer ID
+CI releases (`.forgejo/workflows/ci.yml`, `release` job) sign with a Developer ID
 Application certificate and notarize when the secrets below are present, and fall
 back to the current ad-hoc build otherwise. This also makes `SMAppService`
 launch-at-login reliable (`Sources/AccountTray/SettingsView.swift`) — it's
@@ -21,7 +21,7 @@ best-effort under ad-hoc signing today.
    → find "Developer ID Application: ..." → right-click → Export → save as
    `developer-id.p12` with a password (this becomes `DEVELOPER_ID_P12_PASSWORD`).
 
-3. **Base64-encode it for the GitHub secret:**
+3. **Base64-encode it for the Forgejo secret:**
    ```sh
    base64 -i developer-id.p12 | pbcopy
    ```
@@ -31,8 +31,8 @@ best-effort under ad-hoc signing today.
    → Keys → **+** → role *Developer* → download the `.p8` **once** (Apple won't
    let you re-download it). Note the Key ID and Issuer ID shown on that page.
 
-5. **Set the GitHub repo secrets** (`gh secret set NAME` or Settings → Secrets and
-   variables → Actions):
+5. **Set the Forgejo repo secrets** (Forgejo → art/accounttray → Settings → Actions →
+   Secrets):
    | Secret | Value |
    |---|---|
    | `DEVELOPER_ID_P12_BASE64` | output of step 3 |
@@ -42,7 +42,7 @@ best-effort under ad-hoc signing today.
    | `NOTARY_KEY_P8_BASE64` | `base64 -i AuthKey_XXXX.p8 \| pbcopy` |
 
 6. Delete the local `developer-id.p12` and `.p8` once the secrets are set — they're
-   only needed to seed GitHub.
+   only needed to seed Forgejo.
 
 Once all five secrets exist, the next `main` push with a `VERSION` bump signs with
 the Developer ID identity and notarizes automatically (`packaging/notarize.sh`).

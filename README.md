@@ -1,7 +1,7 @@
 # AccountTray
 
-[![CI](https://github.com/corevector-dev/accounttray/actions/workflows/ci.yml/badge.svg)](https://github.com/corevector-dev/accounttray/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/corevector-dev/accounttray?label=release&sort=semver)](https://github.com/corevector-dev/accounttray/releases/latest)
+[![CI](https://github.com/artmsh/accounttray/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/artmsh/accounttray/actions?workflow=ci.yml)
+[![Releases](https://img.shields.io/badge/releases-Forgejo-blue)](https://github.com/artmsh/accounttray/releases)
 [![Platform](https://img.shields.io/badge/macOS-13%2B-black?logo=apple)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6-orange?logo=swift)](https://swift.org)
 
@@ -32,12 +32,15 @@ without a token yet read as "unavailable":
   live-credential swap, then a toast confirms.
 - **In-app OAuth** — add an account → browser hand-off → token captured into the macOS Keychain
   (Claude manual-code, Codex / Gemini loopback, DeepSeek API key).
+- **Quota alerts** — opt-in system notifications when a window crosses ~70 % (warning) or
+  ~90 % (critical) used, one per metric, with a recovered notice when it resets; toggled in
+  Settings.
 - **Dark / light** — built on the system material + token palette.
 - Self-contained: no `clz` / `cb` / provider CLIs needed at runtime.
 
 ## Install
 
-Grab the latest `.dmg` or `.zip` from [**Releases**](https://github.com/corevector-dev/accounttray/releases/latest),
+Grab the latest `.dmg` or `.zip` from [**Releases**](https://github.com/artmsh/accounttray/releases),
 move `AccountTray.app` to `/Applications`, and launch it — it lives in the menu bar (no Dock icon).
 
 > Releases are **ad-hoc signed** until Developer ID signing is set up (see
@@ -71,7 +74,7 @@ panel (not an error).
 | Provider | Quota source | Switchable |
 |----------|--------------|:----------:|
 | Claude Code | `/api/oauth/usage` + `/profile` (5h / 1w windows + extra usage) | ✅ |
-| Codex | local `~/.codex/logs_2.sqlite` rate-limits (zero quota burn) | ✅ |
+| Codex | local `~/.codex/logs_2.sqlite` rate-limits, else live `chatgpt.com/backend-api/wham/usage` | ✅ |
 | Gemini CLI | `cloudcode-pa…:retrieveUserQuota` rolling buckets | — |
 | DeepSeek | `api.deepseek.com/user/balance` (pay-as-you-go) | — |
 
@@ -84,10 +87,11 @@ same change as any **non-minor code change**:
 echo $(( $(cat VERSION) + 1 )) > VERSION
 ```
 
-On a green push to `main`, CI cuts a release **only when `VERSION` names a tag that doesn't exist
-yet** — so docs/CI-only commits (which leave `VERSION` untouched) don't release. The release job
-builds the `.app`, packages `.zip` + `.dmg`, compiles notes from the commit messages since the
-previous `v*` tag, and publishes `v<VERSION>`. Minor changes ride along into the next bump.
+On a green push to `main`, CI cuts a release **only when `v<VERSION>` isn't published yet** — so
+docs/CI-only commits (which leave `VERSION` untouched) don't release. The release job builds the
+`.app`, packages `.zip` + `.dmg`, compiles notes from the commit messages since the previous `v*`
+tag, and publishes `v<VERSION>` through the Forgejo releases API. Minor changes ride along into
+the next bump.
 
 ## Development
 
@@ -104,11 +108,14 @@ xcodebuild test -project AccountTray.xcodeproj -scheme AccountTrayUITestHost \
 ```
 
 **Layout** — `Sources/AccountTrayCore` is a pure, fully-tested library (models, OAuth builders,
-parsers, Keychain pool, usage coordinator, active-account writer). `Sources/AccountTray` is the
+parsers, Keychain pool, usage coordinator, active-account writer, quota-alert evaluator +
+coordinator). `Sources/AccountTray` is the
 SwiftUI app: `TrayTheme` (design tokens + primitives + the `UsageReport`→view `RowVM`),
 `CompactAccountRow`, `MenuView` (the popover), `AddAccountPanel` / `AddAccountFlow`,
 `SwitchOverlays`, `SettingsView`, `AppShell` (menu-bar glance + window router). The UI is
 recreated from a [claude.ai/design](https://claude.ai/design) prototype.
 
-CI runs the unit suite on every push / PR (macOS); `AccountTray.xcodeproj` is generated from
-`project.yml` via [xcodegen](https://github.com/yonaskolb/XcodeGen) and is not committed.
+CI (`.forgejo/workflows/ci.yml`) runs the unit suite on every push / PR, on the self-hosted
+`mac` Forgejo runner — a host runner, so it uses the machine's own Swift / Xcode rather than a
+`setup-xcode` step. `AccountTray.xcodeproj` is generated from `project.yml` via
+[xcodegen](https://github.com/yonaskolb/XcodeGen) and is not committed.
