@@ -578,3 +578,44 @@ from SwiftUI (`ImageRenderer`), so the artwork stays a diffable source file.
   under white 0.11; fills carry a soft same-hue glow.
 - Strokes are sized to survive the 32 px rung: at that size the icon reads as a green ring, which
   is the intended silhouette.
+
+## Menu-Bar Item
+
+`Sources/AccountTray/StatusBarGlyph.swift` composes one image — brand mark, then gauge — and the
+status item is `.imageOnly`. One image rather than image + title: a `variableLength` item with both
+has two independent width drivers, the same class of fight documented for the popover's window.
+
+- **Layout** 14 pt mark · 5 pt gap · 36 × 6 pt bar, capsule ends (`radius = height / 2`).
+- **Mark** the official Claude symbol (Wikimedia Commons, CC0), carried as SVG path data in source
+  and parsed by AppKit itself (`_NSSVGImageRep`) — no path parser, no bundled resource, and the
+  artwork stays diffable, the same rule as `Tools/MakeAppIcon.swift`. Filled **#D97757**, the
+  published brand value; deliberately **not** a template image and not theme-adaptive, because a
+  brand mark that recolours with the system appearance stops being one.
+- **Gauge** three stretches summing to 1 (`GlanceFormat.segments`), replacing the old `2%[+19]`
+  text. Spend runs to `spent`; the clock's pace mark sits at `elapsed`; `lead` is where the two
+  agree, `gap` is the disagreement, `tail` is what neither reached.
+
+  | stretch | when behind pace | when ahead of pace |
+  | --- | --- | --- |
+  | `lead` | 0 → spend, `Tray.status(remaining:)` | 0 → pace mark, `Tray.status(remaining:)` |
+  | `gap` | spend → pace, same hue at **α 0.45** — headroom | pace → spend, `Tokens.red` — burning hot |
+  | `tail` | pace → 1, `Tokens.track` | spend → 1, `Tokens.track` |
+
+  `min`/`max` rather than a signed `elapsed − spent`: the signed form goes negative exactly when
+  spending runs hot, which is when the gauge most has to stay readable.
+- **Pace notch** 1 pt punched *clear* (blend mode `.clear`) at the lead/gap boundary, so the menu
+  bar shows through. It exists because `Tray.status` is already red near exhaustion, where the two
+  stretches would otherwise merge into one red bar and lose the pace mark. Suppressed when either
+  side is under 2 pt — down there it reads as a nick in the cap, not a boundary.
+- **Colour rule** unchanged from the meters and the app icon: keyed off the fraction **remaining**,
+  green → amber → red, resolved through `Tokens` against the appearance read *inside* the
+  `NSImage(size:flipped:)` handler. That handler re-runs per backing scale and per appearance, so
+  the gauge follows a light/dark switch with no observer and stays crisp on Retina; `lockFocus`
+  would bake one rasterization at one appearance.
+- **The numbers survive** as the button's `toolTip` and accessibility label (`GlanceFormat.text`,
+  "15%[+5]") — a picture alone leaves VoiceOver nothing to say.
+- **No data yet** falls back to the monochrome template gauge glyph, as before.
+
+Rendering it for review: `GLYPH_OUT=<dir> swift test --filter StatusBarGlyphTests` writes the five
+states × both appearances at 8×. The menu bar can be auto-hidden, in which case the status item
+cannot be screenshotted and the PNG sheet is the only look at the artwork.

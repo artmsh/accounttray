@@ -185,9 +185,15 @@ final class StatusModel: ObservableObject {
         config.accounts.first { $0.provider == .claude && isActive($0) }
             ?? config.accounts.first { $0.provider == .claude }
     }
-    /// Menu-bar glance: spent percent plus a pace bracket — "15%[+5]" (see `GlanceFormat`).
-    /// The 5h remaining fraction rides along for callers that want to tint by headroom.
-    var glance: (text: String, remaining: Double)? {
+    /// What the menu bar draws: the 5h window's spend against the clock. The bar renders the
+    /// `segments`; `text` ("15%[+5]") survives as the button's tooltip and accessibility label,
+    /// because a picture alone leaves VoiceOver with nothing to say.
+    struct Glance {
+        let text: String
+        let segments: GlanceFormat.Segments
+    }
+
+    var glance: Glance? {
         guard let a = activeClaudeAccount, case .success(let report)? = reports[a] else { return nil }
         guard let w = report.windows.first(where: { win in
             let l = win.label.lowercased()
@@ -197,7 +203,8 @@ final class StatusModel: ObservableObject {
         let elapsed = GlanceFormat.elapsedFraction(
             resetsAt: w.resetsAt,
             windowSeconds: GlanceFormat.windowSeconds(forLabel: w.label))
-        return (GlanceFormat.text(spentPercent: spent, elapsedFraction: elapsed), 1 - spent / 100)
+        return Glance(text: GlanceFormat.text(spentPercent: spent, elapsedFraction: elapsed),
+                      segments: GlanceFormat.segments(spentPercent: spent, elapsedFraction: elapsed))
     }
 
     /// Detect a window that just reset (was busy, now near-empty) and notify once.
