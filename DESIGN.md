@@ -560,3 +560,21 @@ The structural breakpoints that matter for agents: 1440px (content lock), 1068px
 - Dark-mode counterparts for store and accessories utility cards were not surfaced on the analyzed pages; the system documented is the daytime/light-dominant variant Apple ships by default.
 - Atmospheric photography (environment page mountain vista) is a content asset, not a design token; the documented `{component.environment-quote-card}` describes the structural surface only.
 - The exact backdrop-filter blur radius on `{component.sub-nav-frosted}` and `{component.floating-sticky-bar}` is platform-dependent; production CSS uses `saturate(180%) blur(20px)` as a typical baseline but the value isn't formalized as a token.
+
+## App Icon
+
+Generated, not hand-drawn: `swift Tools/MakeAppIcon.swift` re-renders `packaging/AppIcon.icns`
+from SwiftUI (`ImageRenderer`), so the artwork stays a diffable source file.
+
+- **Canvas** 1024 × 1024; body 824 × 824 `RoundedRectangle(cornerRadius: 185.4, style: .continuous)`
+  — Apple's macOS icon grid and squircle.
+- **Ground** graphite vertical gradient (white 0.30 → 0.10), a hairline top-lit border, one blurred
+  specular ellipse along the top edge, and the standard soft drop shadow.
+- **Mark** two concentric quota dials, 270° sweep starting at 135° (gap at the bottom): outer
+  Ø540 / 94pt stroke = the 5-hour window, inner Ø302 / 70pt stroke = the weekly window. Both arcs
+  are drawn as fraction **remaining**, the quantity `Tray.status` keys off, and are coloured by
+  that same rule — outer 0.72 → `Tokens.green` #30D158, inner 0.30 → `Tokens.amber` #FF9F0A (the
+  product's real moment: one window still healthy, the other running down). Tracks are black 0.22
+  under white 0.11; fills carry a soft same-hue glow.
+- Strokes are sized to survive the 32 px rung: at that size the icon reads as a green ring, which
+  is the intended silhouette.

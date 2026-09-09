@@ -7,6 +7,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/AccountTray "$APP/Contents/MacOS/AccountTray"
 cp packaging/Info.plist "$APP/Contents/Info.plist"
+cp packaging/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 # Stamp the single-integer version (VERSION file) into the bundle.
 VER="$(cat VERSION 2>/dev/null || echo 1)"
