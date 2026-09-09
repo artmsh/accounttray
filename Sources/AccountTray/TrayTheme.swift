@@ -142,9 +142,11 @@ struct ProviderChip: View {
     }
 }
 
-/// Capsule meter; `remaining` (0–1) is the FILLED portion (fuel gauge), min 2.5% so it never vanishes.
+/// Capsule meter; `fill` (0–1) is the painted portion, min 2.5% so it never vanishes.
 struct MeterBar: View {
-    let remaining: Double
+    /// Fraction of the track to paint, 0…1. Callers pass whatever the number next to the bar
+    /// means: the detail rows read "% used", the compact row reads "% remaining".
+    let fill: Double
     let color: Color
     var height: CGFloat = 6
     @Environment(\.colorScheme) private var scheme
@@ -154,7 +156,7 @@ struct MeterBar: View {
             Capsule().fill(t.track)
                 .overlay(alignment: .leading) {
                     Capsule().fill(color)
-                        .frame(width: geo.size.width * CGFloat(min(max(remaining, 0.025), 1)))
+                        .frame(width: geo.size.width * CGFloat(min(max(fill, 0.025), 1)))
                 }
         }
         .frame(height: height)
@@ -174,7 +176,7 @@ struct CompactMetric: View {
                 .foregroundStyle(t.text3)
                 .fontWeight(.semibold)
                 .frame(minWidth: 14, alignment: .leading)
-            MeterBar(remaining: remaining, color: col, height: 5).frame(width: 30)
+            MeterBar(fill: remaining, color: col, height: 5).frame(width: 30)
             Text("\(Int((remaining * 100).rounded()))%")
                 .foregroundStyle(col)
                 .fontWeight(.bold)

@@ -343,8 +343,8 @@ struct AccountDetail: View {
 private struct DetailLine: View {
     let title: String
     let reset: String
-    let remaining: Double   // foundation MeterBar fill = remaining
-    let usedPct: Int
+    let remaining: Double   // drives the status colour (Tray.status keys off remaining)
+    let usedPct: Int        // …and the bar, which fills with what the "% used" label says
     let note: String?
 
     @Environment(\.colorScheme) private var scheme
@@ -363,7 +363,7 @@ private struct DetailLine: View {
                     .foregroundStyle(t.text3)
             }
             HStack(spacing: 9) {
-                MeterBar(remaining: remaining,
+                MeterBar(fill: Double(usedPct) / 100,
                          color: col,
                          height: 6)
                 Text("\(usedPct)%")
