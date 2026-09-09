@@ -590,7 +590,8 @@ has two independent width drivers, the same class of fight documented for the po
   and parsed by AppKit itself (`_NSSVGImageRep`) — no path parser, no bundled resource, and the
   artwork stays diffable, the same rule as `Tools/MakeAppIcon.swift`. Filled **#D97757**, the
   published brand value; deliberately **not** a template image and not theme-adaptive, because a
-  brand mark that recolours with the system appearance stops being one.
+  brand mark that recolours with the system appearance stops being one. `ProviderInfo.of(.claude)`
+  — the popover's chip — now carries the same hex; it had drifted to #C2613F.
 - **Gauge** three stretches summing to 1 (`GlanceFormat.segments`), replacing the old `2%[+19]`
   text. Spend runs to `spent`; the clock's pace mark sits at `elapsed`; `lead` is where the two
   agree, `gap` is the disagreement, `tail` is what neither reached.

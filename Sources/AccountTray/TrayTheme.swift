@@ -115,7 +115,9 @@ struct ProviderInfo {
 
     static func of(_ p: ProviderID) -> ProviderInfo {
         switch p {
-        case .claude:   return .init(name: "Claude Code", mark: "C", fill: AnyShapeStyle(Color(hex: 0xC2613F)))
+        // 0xD97757 is the fill the published Claude symbol carries; the menu-bar mark draws from
+        // the same value, and one brand having two hexes in one app is how they drift apart.
+        case .claude:   return .init(name: "Claude Code", mark: "C", fill: AnyShapeStyle(Color(hex: 0xD97757)))
         case .codex:    return .init(name: "Codex",       mark: "X", fill: AnyShapeStyle(Color(hex: 0x0E8F73)))
         case .gemini:   return .init(name: "Gemini CLI",  mark: "G",
             fill: AnyShapeStyle(LinearGradient(colors: [Color(hex: 0x4385F4), Color(hex: 0x9B6FD0)],

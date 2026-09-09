@@ -29,6 +29,40 @@ final class StatusBarGlyphTests: XCTestCase {
         XCTAssertNotEqual(light, dark)
     }
 
+    @MainActor func testTheRealStatusButtonHandsTheGlyphItsOwnAppearance() throws {
+        // The load-bearing assumption behind reading the appearance *inside* the drawing handler:
+        // that AppKit makes the button's appearance current while it pulls the image rep. If it
+        // instead left the app's appearance in place, an LSUIElement app that never sets one would
+        // draw the light `Tokens.track` onto the (usually dark) menu bar — permanently, not just
+        // after a theme switch. So assert against a real status item rather than reason about it.
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        defer { NSStatusBar.system.removeStatusItem(item) }
+        let button = try XCTUnwrap(item.button)
+        XCTAssertNotEqual(button.effectiveAppearance.name, NSApp.effectiveAppearance.name,
+                          "menu-bar buttons draw vibrant; if this ever matches, the test is moot")
+
+        var seen: [NSAppearance.Name] = []
+        button.image = NSImage(size: NSSize(width: 8, height: 8), flipped: false) { r in
+            seen.append(NSAppearance.currentDrawing().name)
+            NSColor.red.setFill(); r.fill()
+            return true
+        }
+        button.imagePosition = .imageOnly
+        let rep = try XCTUnwrap(button.bitmapImageRepForCachingDisplay(in: button.bounds))
+        button.cacheDisplay(in: button.bounds, to: rep)
+        XCTAssertEqual(seen, [button.effectiveAppearance.name])
+    }
+
+    func testVibrantMenuBarAppearancesResolveToASchemeRatherThanNil() {
+        // `bestMatch` is what turns the button's vibrant appearance into the light/dark the
+        // `Tokens` palette is indexed by; a nil here would silently fall back to light.
+        for (name, expected) in [(NSAppearance.Name.vibrantLight, NSAppearance.Name.aqua),
+                                 (.vibrantDark, .darkAqua),
+                                 (.accessibilityHighContrastVibrantDark, .darkAqua)] {
+            XCTAssertEqual(NSAppearance(named: name)?.bestMatch(from: [.aqua, .darkAqua]), expected)
+        }
+    }
+
     /// Writes the real glyph out for eyeballing: the menu bar can be auto-hidden, in which case a
     /// screenshot of the status item is not obtainable and a rasterized PNG is the only look at it.
     /// Off by default — set `GLYPH_OUT` to a directory to collect the sheet.
