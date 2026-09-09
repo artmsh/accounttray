@@ -585,7 +585,9 @@ from SwiftUI (`ImageRenderer`), so the artwork stays a diffable source file.
 status item is `.imageOnly`. One image rather than image + title: a `variableLength` item with both
 has two independent width drivers, the same class of fight documented for the popover's window.
 
-- **Layout** 14 pt mark · 5 pt gap · 36 × 6 pt bar, capsule ends (`radius = height / 2`).
+- **Layout** 14 pt mark · 5 pt gap · 24 × 6 pt bar, capsule ends (`radius = height / 2`). The bar
+  is sized to sit beside the mark, not to be measured off — a menu-bar gauge is read as a
+  proportion, and every extra point of width is menu bar taken from something else.
 - **Mark** the official Claude symbol (Wikimedia Commons, CC0), carried as SVG path data in source
   and parsed by AppKit itself (`_NSSVGImageRep`) — no path parser, no bundled resource, and the
   artwork stays diffable, the same rule as `Tools/MakeAppIcon.swift`. Filled **#D97757**, the

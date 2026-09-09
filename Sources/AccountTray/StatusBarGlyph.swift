@@ -9,7 +9,7 @@ import AccountTrayCore
 /// button's tooltip and accessibility label rather than dropped — see `AppDelegate.updateButton`.
 enum StatusBarGlyph {
     static let markSize: CGFloat = 14
-    static let barWidth: CGFloat = 36
+    static let barWidth: CGFloat = 24
     static let barHeight: CGFloat = 6
     /// Breathing room between the mark and the gauge.
     static let spacing: CGFloat = 5
