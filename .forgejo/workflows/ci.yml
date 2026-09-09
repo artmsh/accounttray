@@ -18,7 +18,10 @@ permissions:
   contents: read
 
 jobs:
-  # ── Tests on every push / PR (this job is the CI badge) ──────────────────────
+  # ── Tests on every push / PR ─────────────────────────────────────────────────
+  # Note the CI badge is workflow-scoped (actions/workflows/ci.yml/badge.svg), not
+  # scoped to this job — and with no job-level `if:` on `release` (see below), a
+  # release failure reddens the badge too, not just a test failure.
   test:
     runs-on: mac
     steps:

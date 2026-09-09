@@ -32,9 +32,9 @@ without a token yet read as "unavailable":
   live-credential swap, then a toast confirms.
 - **In-app OAuth** — add an account → browser hand-off → token captured into the macOS Keychain
   (Claude manual-code, Codex / Gemini loopback, DeepSeek API key).
-- **Quota alerts** — opt-in system notifications when a window crosses ~70 % (warning) or
-  ~90 % (critical) used, one per metric, with a recovered notice when it resets; toggled in
-  Settings.
+- **Quota alerts** — opt-in system notifications when a window crosses 70 % (warning) or
+  90 % (critical) used — or, for a DeepSeek balance, when it reaches zero — one per metric,
+  with a recovered notice when it resets; toggled in Settings.
 - **Dark / light** — built on the system material + token palette.
 - Self-contained: no `clz` / `cb` / provider CLIs needed at runtime.
 
