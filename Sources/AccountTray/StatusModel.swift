@@ -40,6 +40,7 @@ final class StatusModel: ObservableObject {
 
     func start() {
         config = (try? AppConfig.load(from: AppEnv.configURL)) ?? AppConfig()
+        AppEnv.migrateToVaultIfNeeded(accounts: config.accounts)
         scheduleTimer()
         Task { await refresh() }
     }
@@ -123,7 +124,7 @@ final class StatusModel: ObservableObject {
         }
         do {
             switch cred {
-            case .claude(let c): try writer.activateClaude(c)
+            case .claude(let c): try writer.activateClaude(c, email: a.email)
             case .codex(let c):  try writer.activateCodex(c)
             default:
                 NSLog("switch failed: \(a.provider.rawValue) cannot be activated")

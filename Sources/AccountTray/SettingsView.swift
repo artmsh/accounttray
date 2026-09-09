@@ -9,6 +9,7 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     @State private var interval: Double = 300
+    @State private var backendSummary = AppEnv.secretBackendSummary
 
     var body: some View {
         let t = Tokens(scheme)
@@ -71,6 +72,9 @@ struct SettingsView: View {
                     sectionLabel("QUOTA ALERTS")
                     quotaAlertsSection(t)
 
+                    sectionLabel("CREDENTIAL STORE")
+                    credentialStoreSection(t)
+
                     Text("AccountTray v\(Self.appVersion)")
                         .font(.system(size: 10.5)).foregroundStyle(t.text3)
                         .padding(.horizontal, 14).padding(.top, 16)
@@ -85,6 +89,7 @@ struct SettingsView: View {
         .onAppear {
             interval = Double(model.config.refreshIntervalSec)
             model.refreshNotifAuthStatus()
+            backendSummary = AppEnv.secretBackendSummary
         }
     }
 
@@ -111,6 +116,25 @@ struct SettingsView: View {
             .font(.system(size: 10, weight: .bold)).tracking(0.8)
             .foregroundStyle(Tokens(scheme).text3)
             .padding(.init(top: 16, leading: 14, bottom: 6, trailing: 14))
+    }
+
+    /// Which store the credential pool is in, and — for a vault — whether it has answered.
+    /// The vault logs in on a background queue at launch, so this line changes under the reader;
+    /// it is polled rather than published because nothing else in the app needs to observe it.
+    @ViewBuilder
+    private func credentialStoreSection(_ t: Tokens) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(backendSummary).font(.system(size: 12.5)).foregroundStyle(t.text)
+            if backendSummary.hasPrefix("Vault") {
+                Text("Provider-native items (the Claude CLI's own keychain entry) stay in the Keychain.")
+                    .font(.system(size: 10.5)).foregroundStyle(t.text3)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
+            backendSummary = AppEnv.secretBackendSummary
+        }
     }
 
     @ViewBuilder

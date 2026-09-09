@@ -39,6 +39,10 @@ without a token yet read as "unavailable":
   session logs: tokens, API-equivalent cost, recorded model time, session counts per CLI
   (Codex subagent threads counted separately), average tool calls per session, median/mean
   session length, and average peak context.
+- **Keychain-free credential pool** (optional) — point AccountTray at a Bitwarden-compatible
+  vault (self-hosted Vaultwarden) and it logs in non-interactively at launch, so an unsigned build
+  stops re-prompting for its own Keychain items after every update. See
+  [`docs/VAULT.md`](docs/VAULT.md).
 - **Dark / light** — built on the system material + token palette.
 - Self-contained: no `clz` / `cb` / provider CLIs needed at runtime.
 
@@ -51,6 +55,8 @@ move `AccountTray.app` to `/Applications`, and launch it — it lives in the men
 > `docs/DISTRIBUTION.md`). On first launch, right-click → Open (or allow it in
 > System Settings → Privacy & Security). A Developer-ID signature makes Keychain access and
 > launch-at-login prompt-free; ad-hoc builds re-prompt for Keychain access after each update.
+> Moving the credential pool to a vault ([`docs/VAULT.md`](docs/VAULT.md)) removes those prompts
+> without a signing identity.
 
 Or build from source:
 

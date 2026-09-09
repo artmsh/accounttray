@@ -6,6 +6,14 @@ private func profileJSON(email: String) -> String {
     #"{"account":{"email":"\#(email)"}}"#
 }
 
+/// Paths under a per-test directory that does not exist, so the marker fast path finds nothing
+/// and the test exercises the keychain+profile fallback it is about. Without this the detector
+/// would read the developer's own `~/.claude.json`.
+private func absentMarkerURLs() -> (config: URL, record: URL) {
+    let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("nomarker-\(UUID().uuidString)")
+    return (dir.appendingPathComponent(".claude.json"), dir.appendingPathComponent("active-claude.json"))
+}
+
 /// Resolves /profile identity by the bearer token presented, so a test can assert the native
 /// item is re-read *live* each call (token changes → answer changes) instead of one fixed body.
 private struct TokenKeyedProfileClient: HTTPClient {
@@ -31,7 +39,9 @@ private struct TokenKeyedProfileClient: HTTPClient {
     let a1 = Account(provider: .claude, email: "one@x")
     let a2 = Account(provider: .claude, email: "two@x")
 
-    let det = ActiveDetector(pool: pool, nativeStore: store, http: http, claudeAccount: "art")
+    let absent = absentMarkerURLs()
+    let det = ActiveDetector(pool: pool, nativeStore: store, http: http, claudeAccount: "art",
+                             claudeConfigURL: absent.config, claudeSwitchRecordURL: absent.record)
     #expect(await det.activeEmail(provider: .claude, candidates: [a1, a2]) == "two@x")
 }
 
@@ -51,7 +61,9 @@ private struct TokenKeyedProfileClient: HTTPClient {
     // this must not matter, since identity is resolved via /profile, not by comparing them.
     try pool.save(.claude(ClaudeCred(accessToken: "ROTATED-POOL", scopes: [])), for: a2)
 
-    let det = ActiveDetector(pool: pool, nativeStore: store, http: http, claudeAccount: "art")
+    let absent = absentMarkerURLs()
+    let det = ActiveDetector(pool: pool, nativeStore: store, http: http, claudeAccount: "art",
+                             claudeConfigURL: absent.config, claudeSwitchRecordURL: absent.record)
     #expect(await det.activeEmail(provider: .claude, candidates: [a1, a2]) == "two@x")
 }
 
@@ -65,7 +77,9 @@ private struct TokenKeyedProfileClient: HTTPClient {
     let a1 = Account(provider: .claude, email: "one@x")
     let a2 = Account(provider: .claude, email: "two@x")
     let http = TokenKeyedProfileClient(emailByToken: ["AT1": "one@x", "AT2": "two@x"])
-    let det = ActiveDetector(pool: pool, nativeStore: store, http: http, claudeAccount: "art")
+    let absent = absentMarkerURLs()
+    let det = ActiveDetector(pool: pool, nativeStore: store, http: http, claudeAccount: "art",
+                             claudeConfigURL: absent.config, claudeSwitchRecordURL: absent.record)
 
     try store.set(Data(#"{"claudeAiOauth":{"accessToken":"AT1"}}"#.utf8),
                   service: "Claude Code-credentials", account: "art")
@@ -90,4 +104,69 @@ private struct TokenKeyedProfileClient: HTTPClient {
 
     let det = ActiveDetector(pool: pool, nativeStore: InMemorySecretStore(), codexAuthURL: authURL)
     #expect(await det.activeEmail(provider: .codex, candidates: [a]) == "c@x")
+}
+
+// MARK: - the prompt-free path
+
+/// The whole point of the marker: when the CLI's own `~/.claude.json` names an account
+/// AccountTray manages, detection answers from that file — no read of the CLI's keychain item,
+/// and so no keychain prompt on an app whose signature changes with every build. The native store
+/// here is empty and the HTTP client refuses everything; a detector that touched either would
+/// return nil.
+@Test func detectsActiveClaudeFromCLIMarkerWithoutTouchingTheKeychain() async throws {
+    let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("marker-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let cliConfig = dir.appendingPathComponent(".claude.json")
+    try Data(#"{"oauthAccount":{"emailAddress":"two@x","profileFetchedAt":1788923546004}}"#.utf8)
+        .write(to: cliConfig)
+
+    let det = ActiveDetector(pool: KeychainPool(store: InMemorySecretStore()),
+                             nativeStore: InMemorySecretStore(),
+                             http: StubHTTPClient(),           // answers 404 to everything
+                             claudeAccount: "art",
+                             claudeConfigURL: cliConfig,
+                             claudeSwitchRecordURL: dir.appendingPathComponent("active-claude.json"))
+    let candidates = [Account(provider: .claude, email: "one@x"), Account(provider: .claude, email: "two@x")]
+    #expect(await det.activeEmail(provider: .claude, candidates: candidates) == "two@x")
+}
+
+/// Right after AccountTray switches, the CLI's JSON still names the previous account — it only
+/// changes when the CLI re-checks its profile. Our own switch record, being newer than
+/// `profileFetchedAt`, is what the detector must believe.
+@Test func ourOwnSwitchOutranksACLIMarkerTheCLIHasNotRefreshedSince() async throws {
+    let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("marker-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let cliConfig = dir.appendingPathComponent(".claude.json")
+    let record = dir.appendingPathComponent("active-claude.json")
+    let staleFetch = Date().addingTimeInterval(-3600)
+    try Data(#"{"oauthAccount":{"emailAddress":"one@x","profileFetchedAt":\#(Int(staleFetch.timeIntervalSince1970 * 1000))}}"#.utf8)
+        .write(to: cliConfig)
+    try ClaudeActiveMarker.writeSwitchRecord(.init(email: "two@x", at: Date()), to: record)
+
+    let det = ActiveDetector(pool: KeychainPool(store: InMemorySecretStore()),
+                             nativeStore: InMemorySecretStore(), http: StubHTTPClient(),
+                             claudeAccount: "art", claudeConfigURL: cliConfig, claudeSwitchRecordURL: record)
+    let candidates = [Account(provider: .claude, email: "one@x"), Account(provider: .claude, email: "two@x")]
+    #expect(await det.activeEmail(provider: .claude, candidates: candidates) == "two@x")
+}
+
+/// …and the CLI wins again the moment it has re-checked: by then the user may have run `/login`
+/// in the terminal, and a stale switch record must not outvote what actually happened.
+@Test func aCLIRefreshAfterOurSwitchWinsAgain() async throws {
+    let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("marker-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let cliConfig = dir.appendingPathComponent(".claude.json")
+    let record = dir.appendingPathComponent("active-claude.json")
+    try ClaudeActiveMarker.writeSwitchRecord(.init(email: "two@x", at: Date().addingTimeInterval(-3600)), to: record)
+    try Data(#"{"oauthAccount":{"emailAddress":"one@x","profileFetchedAt":\#(Int(Date().timeIntervalSince1970 * 1000))}}"#.utf8)
+        .write(to: cliConfig)
+
+    let det = ActiveDetector(pool: KeychainPool(store: InMemorySecretStore()),
+                             nativeStore: InMemorySecretStore(), http: StubHTTPClient(),
+                             claudeAccount: "art", claudeConfigURL: cliConfig, claudeSwitchRecordURL: record)
+    let candidates = [Account(provider: .claude, email: "one@x"), Account(provider: .claude, email: "two@x")]
+    #expect(await det.activeEmail(provider: .claude, candidates: candidates) == "one@x")
 }
