@@ -16,4 +16,4 @@
 
 ## Rules
 - use [[DESIGN.md]] as reference before writing any UI code
-- customize DESIGN.md as the project evolves
+- customize [[DESIGN.md]] as the project evolves
