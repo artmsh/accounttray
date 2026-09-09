@@ -122,7 +122,7 @@ the next bump.
 
 ```sh
 swift build           # build
-swift test            # 110 unit tests (Core + app logic)
+swift test            # 124 unit tests (Core + app logic)
 ./packaging/bundle.sh # build + version-stamp + sign AccountTray.app (ad-hoc by default)
 ./packaging/notarize.sh # notarize + staple a Developer-ID-signed AccountTray.app (see docs/DISTRIBUTION.md)
 
