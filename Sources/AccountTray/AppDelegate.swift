@@ -195,6 +195,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statsModel.loadIfNeeded()
     }
 
+    /// The app leaves no crash log when another process simply *asks* it to quit (an
+    /// `osascript … quit` hits every instance by name), which from the outside is
+    /// indistinguishable from a crash: the menu-bar icon is just gone. Record who asked.
+    ///
+    /// This has to run here, not in `applicationWillTerminate`: the quit Apple event is still the
+    /// current event while AppKit asks whether it may terminate, and is gone by the time the app
+    /// actually tears down.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        QuitLog.record(QuitLog.reason(event: NSAppleEventManager.shared().currentAppleEvent))
+        return .terminateNow
+    }
+
     nonisolated func windowWillClose(_ notification: Notification) {
         // Only the closing window's identity crosses the isolation boundary; `Notification`
         // itself is not Sendable.
