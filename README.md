@@ -146,6 +146,10 @@ SwiftUI app: `TrayTheme` (design tokens + primitives + the `UsageReport`→view 
 `SwitchOverlays`, `SettingsView`, `AppShell` (menu-bar glance + window router). The UI is
 recreated from a [claude.ai/design](https://claude.ai/design) prototype.
 
+The domain vocabulary — account, pool key, window, bucket, glance, subagent thread and the
+rest — is defined term by term, with the file each one lives in, in
+[`docs/GLOSSARY.md`](docs/GLOSSARY.md).
+
 CI (`.forgejo/workflows/ci.yml`) runs the unit suite on every push / PR, on the self-hosted
 `mac` Forgejo runner — a host runner, so it uses the machine's own Swift / Xcode rather than a
 `setup-xcode` step. `AccountTray.xcodeproj` is generated from `project.yml` via

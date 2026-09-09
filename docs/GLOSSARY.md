@@ -1,0 +1,680 @@
+# Glossary
+
+The vocabulary AccountTray's code actually uses, derived from the source rather than from prose.
+Every entry names the file where the term is defined; where the README and the code disagree, the
+code wins and the difference is called out in [Known drift](#known-drift-readme-vs-code).
+
+Terms are grouped by area. A term marked **(UI-only)** or **(informal)** is a name for something the
+code does not itself call by that name.
+
+- [Accounts, credentials and storage](#accounts-credentials-and-storage)
+- [Providers and quota models](#providers-and-quota-models)
+- [The usage report](#the-usage-report)
+- [Active account and switching](#active-account-and-switching)
+- [Alerts](#alerts)
+- [Menu bar and popover](#menu-bar-and-popover)
+- [The usage (stats) window](#the-usage-stats-window)
+- [Build and release](#build-and-release)
+- [Known drift (README vs code)](#known-drift-readme-vs-code)
+
+---
+
+## Accounts, credentials and storage
+
+### account
+
+A configured identity: `Account { provider, email, label?, gcpProject?, baseURL? }`. It carries no
+secret; it is the *reference* under which a [credential](#credential) is stored and a
+[usage report](#usage-report) is fetched.
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
+
+### pool key
+
+`Account.poolKey`, the string `"<provider>:<email>"` (e.g. `claude:you@example.com`). It is the
+stable identity used everywhere a per-account key is needed: the pool item's keychain/vault account
+name, the [alert state](#alert-state) key, the expanded-row key in the popover.
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
+
+### credential
+
+The secret itself: `Credential` is an enum over `ClaudeCred`, `CodexCred`, `GeminiCred` and
+`.deepseek(apiKey:)`. Each provider's shape differs (Claude carries `subscriptionType` /
+`rateLimitTier`, Codex carries `accountId` and a verbatim `lastRefresh`, Gemini carries `expiryDate`
+in epoch ms).
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
+
+### app pool (also credential pool)
+
+AccountTray's own store of one credential per account, under the service
+`dev.corevector.accounttray`, each value a tagged JSON envelope `{tag, v}` so the right `Credential`
+case can be decoded back. AccountTray is the only writer.
+[`Sources/AccountTrayCore/KeychainPool.swift`](../Sources/AccountTrayCore/KeychainPool.swift)
+
+### provider-native location
+
+Where a provider's *own* CLI keeps the credential it is currently using: the `Claude
+Code-credentials` keychain item (account = `NSUserName()`), `~/.codex/auth.json`,
+`~/.gemini/oauth_creds.json`. These belong to other tools; AccountTray reads them to detect the
+[active account](#active-account) and writes them to [switch](#switching).
+[`Sources/AccountTrayCore/ActiveDetector.swift`](../Sources/AccountTrayCore/ActiveDetector.swift),
+[`ActiveAccountWriter.swift`](../Sources/AccountTrayCore/ActiveAccountWriter.swift),
+[`providers/GeminiProvider.swift`](../Sources/AccountTrayCore/providers/GeminiProvider.swift)
+
+### secret store
+
+The `SecretStore` protocol (`get` / `set` / `delete` by `service` + `account`), deliberately
+synchronous. Implementations: `KeychainSecretStore`, `InMemorySecretStore`, `CachedSecretStore`,
+`VaultSecretStore`.
+[`Sources/AccountTrayCore/SecretStore.swift`](../Sources/AccountTrayCore/SecretStore.swift)
+
+### cached store vs native store
+
+The app pool is read through a `CachedSecretStore` (`AppEnv.keychainStore`), because AccountTray is
+its sole writer; provider-native items are read *uncached* (`AppEnv.nativeStore`), because external
+tools rotate them and a cached copy would freeze the active-account marker.
+[`Sources/AccountTray/AppEnv.swift`](../Sources/AccountTray/AppEnv.swift),
+[`CachedSecretStore.swift`](../Sources/AccountTrayCore/CachedSecretStore.swift)
+
+### vault
+
+An optional Bitwarden-compatible (self-hosted Vaultwarden) store that replaces the keychain *for the
+app pool only*. Items are named `accounttray/<poolKey>`; the store logs in and syncs once on a
+background queue at launch and serves every `get` from that in-memory map. It exists because an
+ad-hoc-signed build gets a new code identity per build, so keychain ACLs stop matching and macOS
+re-prompts.
+[`Sources/AccountTrayCore/vault/VaultSecretStore.swift`](../Sources/AccountTrayCore/vault/VaultSecretStore.swift),
+[`docs/VAULT.md`](VAULT.md)
+
+### vault config
+
+`{url, email, password}` (or `passwordFile`) from `~/.config/account-tray/vault.json`, overridable
+by `ACCOUNTTRAY_VAULT_*` environment variables. No config means "no vault", which is not an error; a
+half-written one is.
+[`Sources/AccountTrayCore/vault/VaultConfigLoader.swift`](../Sources/AccountTrayCore/vault/VaultConfigLoader.swift)
+
+### vault status
+
+`loading` / `ready(items:)` / `failed(reason)`, surfaced in Settings as the *Credential store* line.
+A vault that is down never falls back to the keychain; it retries.
+[`Sources/AccountTrayCore/vault/VaultSecretStore.swift`](../Sources/AccountTrayCore/vault/VaultSecretStore.swift)
+
+### vault migration
+
+The one-time copy of pool items the vault does not have yet out of the keychain. It never deletes
+the keychain items; they simply stop being read.
+[`VaultSecretStore.migrate`](../Sources/AccountTrayCore/vault/VaultSecretStore.swift),
+[`AppEnv.migrateToVaultIfNeeded`](../Sources/AccountTray/AppEnv.swift)
+
+### config
+
+`AppConfig` in `~/.config/account-tray/config.json`: `refreshIntervalSec` (always clamped to
+30…86,400 s, default 300), `accounts`, `alertsEnabled`. Credentials are never in it.
+[`Sources/AccountTrayCore/Config.swift`](../Sources/AccountTrayCore/Config.swift)
+
+### loopback login / manual code
+
+The two OAuth shapes. Codex (fixed port 1455, `/auth/callback` — its OAuth client allow-lists no
+other) and Gemini (an OS-assigned ephemeral port, `/oauth2callback`) capture the redirect on a local
+socket; Claude has the user paste a `code#state` string. Claude and Codex use PKCE; Gemini's flow
+passes `state` only, no challenge or verifier. Note that the "waiting for browser" panel prints
+`localhost:8126` for Gemini (`AddAccountFlow.loopbackPort`) while the listener actually binds port 0
+— the displayed number is a placeholder, not the bound port.
+[`Sources/AccountTrayCore/LoopbackServer.swift`](../Sources/AccountTrayCore/LoopbackServer.swift),
+[`oauth/OAuthBuilders.swift`](../Sources/AccountTrayCore/oauth/OAuthBuilders.swift),
+[`OAuthFlows.swift`](../Sources/AccountTrayCore/OAuthFlows.swift),
+[`Sources/AccountTray/LoginController.swift`](../Sources/AccountTray/LoginController.swift),
+[`AddAccountFlow.swift`](../Sources/AccountTray/AddAccountFlow.swift)
+
+---
+
+## Providers and quota models
+
+### provider
+
+The `Provider` protocol: `fetchUsage(_:account:)` returning a [usage report](#usage-report), plus
+`currentActiveEmail()`. Implementations may refresh tokens as a side effect.
+[`Sources/AccountTrayCore/Provider.swift`](../Sources/AccountTrayCore/Provider.swift)
+
+### provider id
+
+`ProviderID`: `claude`, `codex`, `gemini`, `deepseek`. Display names ("Claude Code", "Codex",
+"Gemini CLI", "DeepSeek") are assigned in the UI and in the alert coordinator, not in the enum.
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
+
+### provider capability
+
+`ProviderCapability.of(id)`: `supportsOAuth`, `supportsSwitch`, `quotaModel`. Only Claude and Codex
+are switchable; only Claude, Codex and Gemini use OAuth.
+[`Sources/AccountTrayCore/Provider.swift`](../Sources/AccountTrayCore/Provider.swift)
+
+### quota model
+
+How a provider's allowance is shaped: `windowed` (Claude, Codex — percentage used of a rolling time
+window), `rollingBuckets` (Gemini — per-model remaining fraction), `balance` (DeepSeek — money).
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
+
+### snapshot (Codex)
+
+A persisted `rate_limits` object the Codex CLI writes into `~/.codex/logs_2.sqlite`. AccountTray
+reads the newest such row read-only + `immutable=1` so it never locks the running CLI's DB, and
+costs no quota. See also
+[live usage fallback](#live-usage-fallback).
+[`Sources/AccountTrayCore/CodexUsageStore.swift`](../Sources/AccountTrayCore/CodexUsageStore.swift),
+[`parsers/CodexRateLimitParser.swift`](../Sources/AccountTrayCore/parsers/CodexRateLimitParser.swift)
+
+### live usage fallback
+
+When the SQLite scrape yields nothing (recent CLI versions stopped logging `rate_limits`), Codex
+usage is fetched from the `/wham/usage` status endpoint the CLI's own TUI reads — a `GET`, not a
+completion, so still no quota burn. Its wire shape is `rate_limit.{primary,secondary}_window`,
+unlike the log's `primary` / `secondary`.
+[`providers/CodexProvider.swift`](../Sources/AccountTrayCore/providers/CodexProvider.swift),
+[`oauth/OAuthBuilders.swift`](../Sources/AccountTrayCore/oauth/OAuthBuilders.swift)
+
+### usage coordinator
+
+Fans `fetchUsage` out across all accounts concurrently and returns `[Account: Result<UsageReport,
+Error>]`; a missing credential is a `CoordinatorError.noCredential` failure, not a silent skip.
+[`Sources/AccountTrayCore/UsageCoordinator.swift`](../Sources/AccountTrayCore/UsageCoordinator.swift)
+
+---
+
+## The usage report
+
+### usage report
+
+`UsageReport`, the single contract every provider returns: `plan`, `windows`, `buckets`, `extra`,
+`balance`, `nextBilling`, `staticLimits`. A provider fills only the fields its [quota
+model](#quota-model) has.
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
+
+### window
+
+`Window { label, usedPercent, resetsAt }`: one rolling quota period. Claude's keys are `five_hour` →
+`"5h"`, `seven_day` → `"7d"`, plus `seven_day_sonnet` / `seven_day_opus`; unknown or codename keys
+are ignored. Codex maps `primary` → `"5h"`, `secondary` → `"7d"`.
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
+[`parsers/ClaudeUsageParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeUsageParser.swift),
+[`parsers/CodexRateLimitParser.swift`](../Sources/AccountTrayCore/parsers/CodexRateLimitParser.swift)
+
+### utilization
+
+Claude's own name for the percentage of a window consumed; it is read straight into
+`Window.usedPercent`. Codex calls the same quantity `used_percent`.
+[`parsers/ClaudeUsageParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeUsageParser.swift)
+
+### 5h / 7d / 1w
+
+The two windows both windowed providers report. `"5h"` and `"7d"` are the labels the parsers
+produce; the popover's compact row prints the weekly one as **"1w"** (UI-only), and both the row
+view-model and the menu-bar glance select windows by fuzzy label match (`"5"`/`"hour"` and
+`"week"`/`"7"`/`"1w"`), so a renamed provider label still lands in the right slot.
+[`Sources/AccountTray/CompactAccountRow.swift`](../Sources/AccountTray/CompactAccountRow.swift),
+[`TrayTheme.swift` (`RowVM`)](../Sources/AccountTray/TrayTheme.swift),
+[`StatusModel.glance(for:)`](../Sources/AccountTray/StatusModel.swift)
+
+### reset time
+
+`Window.resetsAt` / `Bucket.resetsAt`: the instant the period rolls over. Claude and Gemini give an
+ISO timestamp; Codex gives `reset_at` (unix epoch) or, failing that, `now + reset_after_seconds`.
+Absent reset time means no [pace](#pace-mark) can be computed — the code drops the pace rather than
+guessing one.
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
+[`parsers/CodexRateLimitParser.swift`](../Sources/AccountTrayCore/parsers/CodexRateLimitParser.swift)
+
+### bucket (Gemini rolling quota)
+
+`Bucket { model, remainingFraction, resetsAt, tokenType }`, one per model, from
+`cloudcode-pa…:retrieveUserQuota`. `remainingFraction` is the reliable field (`remainingAmount` is
+omitted at 100%). A `403` (enterprise/Workspace) leaves buckets empty and shows the tier only.
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
+[`parsers/GeminiQuotaParser.swift`](../Sources/AccountTrayCore/parsers/GeminiQuotaParser.swift)
+
+### static limit
+
+`StaticLimit { model, rpm, rpd, tpm, tpd }`: non-depleting per-model ceilings for a GCP project,
+from `serviceusage.googleapis.com` `consumerQuotaMetrics?view=FULL` (paginated). It is a *ceiling*,
+not consumption — distinct from a [bucket](#bucket-gemini-rolling-quota) — and appears only when the
+account entry sets `gcpProject`. Any failure (missing `roles/serviceusage.serviceUsageConsumer`,
+403, network) yields no panel rather than a failed fetch. Buckets whose `dimensions.model` is absent
+are grouped as `project-wide`.
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
+[`parsers/GeminiServiceUsageParser.swift`](../Sources/AccountTrayCore/parsers/GeminiServiceUsageParser.swift)
+
+### extra usage
+
+Claude's overage: `ExtraUsage { isEnabled, usedCredits, monthlyLimit, currency }` from the
+`extra_usage` object. The popover shows it only when it is enabled *and* something has been spent.
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
+[`parsers/ClaudeUsageParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeUsageParser.swift)
+
+### balance line
+
+DeepSeek's pay-as-you-go money, one per currency: `BalanceLine { currency, total, granted, toppedUp
+}` — `granted` is promotional credit, `toppedUp` is money paid in, `total` is what alerts and the
+popover read. Parsed from `balance_infos`; a non-200 response throws rather than being parsed into a
+bogus figure.
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
+[`parsers/DeepSeekBalanceParser.swift`](../Sources/AccountTrayCore/parsers/DeepSeekBalanceParser.swift)
+
+### plan
+
+`UsageReport.plan`, a free-form display string whose source differs per provider: Claude `"Max"` /
+`"Pro"` (else the org's `rate_limit_tier`), Codex `chatgpt_plan_type` decoded out of the `id_token`
+JWT, Gemini's tier id mapped `free-tier` → `Free`, `legacy-tier` → `Legacy`, `standard-tier` →
+`Paid`. DeepSeek reports none.
+[`parsers/ClaudeProfileParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeProfileParser.swift),
+[`providers/CodexProvider.swift`](../Sources/AccountTrayCore/providers/CodexProvider.swift),
+[`parsers/GeminiQuotaParser.swift`](../Sources/AccountTrayCore/parsers/GeminiQuotaParser.swift)
+
+### next billing
+
+`UsageReport.nextBilling` (shown as "renews"): the next occurrence of the day-of-month of Claude's
+`organization.subscription_created_at`, computed in UTC. Claude only.
+[`parsers/ClaudeProfileParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeProfileParser.swift)
+
+### row view-model (`RowVM`)
+
+The mapping from a `UsageReport` (or a failure, or nothing yet) to the fields one popover row draws,
+including its `kind`: `loading`, `failed`, `windowed`, `buckets`, `balance`. A `.failed` row reads
+"unavailable — re-login".
+[`Sources/AccountTray/TrayTheme.swift`](../Sources/AccountTray/TrayTheme.swift)
+
+---
+
+## Active account and switching
+
+### active account
+
+The account whose credential currently sits in the [provider-native
+location](#provider-native-location), i.e. the one the provider's CLI will use on its next run. Only
+Claude and Codex have the concept; Gemini and DeepSeek return `nil`.
+[`Sources/AccountTrayCore/ActiveDetector.swift`](../Sources/AccountTrayCore/ActiveDetector.swift)
+
+### switching
+
+Copying a pooled credential *into* the native location so that CLI starts using it. Claude is a
+read-merge-write of the keychain item; Codex is an atomic overwrite of `~/.codex/auth.json` (mode
+0600, `OPENAI_API_KEY` explicitly null, `last_refresh` carried verbatim). Because it swaps live
+credentials, the popover asks for confirmation first ("Use" → confirm → toast).
+[`Sources/AccountTrayCore/ActiveAccountWriter.swift`](../Sources/AccountTrayCore/ActiveAccountWriter.swift),
+[`StatusModel.requestSwitch` / `confirmSwitch`](../Sources/AccountTray/StatusModel.swift)
+
+### Claude merge
+
+Replacing only the `claudeAiOauth` sub-object of the Claude CLI's keychain blob and preserving every
+sibling key (notably `mcpOAuth`). A present-but-non-JSON blob throws `malformedExistingBlob` rather
+than being overwritten.
+[`Sources/AccountTrayCore/ClaudeMerge.swift`](../Sources/AccountTrayCore/ClaudeMerge.swift)
+
+### CLI marker
+
+The Claude CLI's own record of who it is logged in as: `oauthAccount.emailAddress` plus
+`oauthAccount.profileFetchedAt` (epoch ms) in `~/.claude.json`. Free to read and prompts for nothing
+— but it names the *previous* account until the CLI re-fetches its profile after a switch.
+[`Sources/AccountTrayCore/ClaudeActiveMarker.swift`](../Sources/AccountTrayCore/ClaudeActiveMarker.swift)
+
+### switch record
+
+AccountTray's own `{email, at}` note of what it last activated, in
+`~/.config/account-tray/active-claude.json`. Its own file precisely so nothing else can clobber it.
+[`Sources/AccountTrayCore/ClaudeActiveMarker.swift`](../Sources/AccountTrayCore/ClaudeActiveMarker.swift)
+
+### two-marker resolution
+
+`ClaudeActiveMarker.resolve(cli:ours:)`: with both markers present, the one that is newer wins (a
+profile the CLI fetched *after* our switch is authoritative, because the user may have run `/login`
+themselves). With either half missing it returns `nil` rather than a guess, and the caller falls
+back to the [authoritative read](#authoritative-read).
+[`Sources/AccountTrayCore/ClaudeActiveMarker.swift`](../Sources/AccountTrayCore/ClaudeActiveMarker.swift)
+
+### authoritative read
+
+The expensive path: read the Claude CLI's keychain item (which can prompt on an ad-hoc-signed build)
+and resolve *identity* through `GET /api/oauth/profile`. Identity is deliberately **not** a
+comparison of access-token bytes: the pooled copy and the CLI's copy refresh independently, so byte
+equality breaks permanently at the first rotation. A successful read re-seeds the [switch
+record](#switch-record), so the prompt costs once, not once per refresh.
+[`Sources/AccountTrayCore/ActiveDetector.swift`](../Sources/AccountTrayCore/ActiveDetector.swift)
+
+### Codex account id
+
+`CodexCred.accountId`, taken from the `chatgpt_account_id` claim of the `id_token`. Codex
+active-account detection is an id match between `~/.codex/auth.json` and the pooled credentials — no
+network call needed. A credential without one is rejected at login.
+[`Sources/AccountTrayCore/OAuthFlows.swift`](../Sources/AccountTrayCore/OAuthFlows.swift),
+[`ActiveDetector.swift`](../Sources/AccountTrayCore/ActiveDetector.swift)
+
+---
+
+## Alerts
+
+### alert metric
+
+One watchable number: `AlertMetric { provider, poolKey, displayLabel, metricId, metricName, kind }`.
+`kind` is `usedPercent(_, resetAt:)` (Claude/Codex windows), `remainingFraction(_, resetAt:)`
+(Gemini buckets, keyed by model) or `balance(_)` (DeepSeek, keyed by currency). Metrics are derived
+from a fetched report by `AlertCoordinator.normalize`.
+[`Sources/AccountTrayCore/Alert.swift`](../Sources/AccountTrayCore/Alert.swift),
+[`AlertCoordinator.swift`](../Sources/AccountTrayCore/AlertCoordinator.swift)
+
+### metric level
+
+The remembered state of a metric: `healthy`, `warned`, `critical`.
+[`Sources/AccountTrayCore/AlertEvaluator.swift`](../Sources/AccountTrayCore/AlertEvaluator.swift)
+
+### thresholds
+
+The levels a metric's value maps to, with deliberate hysteresis (a metric between the recovery and
+warning bands keeps its prior level rather than flapping):
+
+| kind | critical | warning | back to healthy |
+|---|---|---|---|
+| `usedPercent` | ≥ 90 % used | ≥ 70 % used | ≤ 10 % used |
+| `remainingFraction` | ≤ 0.10 remaining | ≤ 0.30 remaining | ≥ 0.90 remaining |
+| `balance` | ≤ 0 | — | > 0 |
+
+[`AlertEvaluator.targetLevel`](../Sources/AccountTrayCore/AlertEvaluator.swift)
+
+### alert event / severity
+
+An event is emitted only on a *transition*: `warning` (healthy → warned), `critical` (healthy/warned
+→ critical) and `recovered` (warned/critical → healthy). Staying at a level emits nothing, so a hot
+window notifies once, not every refresh.
+[`Sources/AccountTrayCore/Alert.swift`](../Sources/AccountTrayCore/Alert.swift),
+[`AlertEvaluator.transition`](../Sources/AccountTrayCore/AlertEvaluator.swift)
+
+### recovered notice
+
+The `recovered` notification: "5h, 7d reset", "N model quotas recovered", "balance restored". It is
+the *only* severity that will not, on its own, trigger the first notification-permission prompt.
+[`AlertCoordinator.recoveryBody`](../Sources/AccountTrayCore/AlertCoordinator.swift)
+
+### alert state
+
+`[String: MetricLevel]` keyed by `provider\0poolKey\0metricId`, persisted as `~/Library/Application
+Support/AccountTray/alert-state.json` under a `version: 1` envelope. Keys not seen in the current
+evaluation are pruned, so a removed account leaves no stale level behind.
+[`Sources/AccountTrayCore/AlertEvaluator.swift`](../Sources/AccountTrayCore/AlertEvaluator.swift),
+[`AlertStateStore.swift`](../Sources/AccountTrayCore/AlertStateStore.swift)
+
+### notification group
+
+Events are bundled per `(poolKey, severity)` into one system notification, titled `"<Provider> ·
+<label>"`, so three windows crossing at once is one banner, not three.
+[`AlertCoordinator.group`](../Sources/AccountTrayCore/AlertCoordinator.swift)
+
+### reset toast (distinct from a recovered notice)
+
+An in-popover bell toast when a window that was at ≥ 50 % used comes back at ≤ 10 %: "…5h reset,
+quota freed". It is UI-local state in `StatusModel`, evaluated independently of the alert state
+machine.
+[`StatusModel.detectResets`](../Sources/AccountTray/StatusModel.swift)
+
+---
+
+## Menu bar and popover
+
+### status item
+
+The `NSStatusItem` AccountTray lives in; the app is an accessory (`LSUIElement`) with no Dock icon,
+and closing every window must never quit it. Its button is image-only.
+[`Sources/AccountTray/AppDelegate.swift`](../Sources/AccountTray/AppDelegate.swift)
+
+### glance
+
+What one menu-bar row says about one provider: `Glance { provider, text, segments }`, built from
+that provider's active account's 5-hour window. The tray stacks glances for Claude and Codex in a
+fixed order; providers with no usable report are dropped.
+[`StatusModel.Glance` / `glances`](../Sources/AccountTray/StatusModel.swift)
+
+### glance text / pace bracket
+
+The reading `15%[+5]`: percent of quota *spent*, then `expected − spent` in percentage points, where
+"expected" is the elapsed share of the window. `[+5]` is five points of headroom against the clock,
+`[-12]` is burning ahead of it. Without a reset time there is no bracket. The bars replaced this
+text on screen, but it survives as the status button's tooltip and accessibility label.
+[`Sources/AccountTrayCore/GlanceFormat.swift`](../Sources/AccountTrayCore/GlanceFormat.swift),
+[`AppDelegate.updateButton`](../Sources/AccountTray/AppDelegate.swift)
+
+### segments (lead / gap / tail)
+
+The three stretches of a gauge, fractions that always sum to 1: `lead` is where spend and clock
+agree (`min`), `gap` is their disagreement (`abs`), `tail` is what neither has reached.
+`aheadOfPace` says which side the gap falls on — spend outrunning the clock is the alarming
+direction. Taking min/max rather than a signed difference is what keeps all three non-negative when
+spending runs hot.
+[`GlanceFormat.Segments` / `segments`](../Sources/AccountTrayCore/GlanceFormat.swift)
+
+### pace mark
+
+The position of the elapsed-time fraction on a meter, i.e. the boundary of the `gap`.
+`GlanceFormat.elapsedFraction` derives it from the reset time and a window length inferred from the
+label (`windowSeconds(forLabel:)`: "week"/"7d" → 7 days, "5h" → 5 hours, default 5 hours).
+[`Sources/AccountTrayCore/GlanceFormat.swift`](../Sources/AccountTrayCore/GlanceFormat.swift)
+
+### status-bar glyph
+
+The rendered menu-bar image: one row per provider, a 10 pt brand mark plus a 24 × 4 pt bar, rows
+stacked because the menu bar is scarce horizontally and free vertically. Brand marks are SVG path
+data compiled in, not template images (a brand mark that recolours with the system appearance stops
+being one).
+[`Sources/AccountTray/StatusBarGlyph.swift`](../Sources/AccountTray/StatusBarGlyph.swift)
+
+### popover
+
+The transient `NSPopover` hosting `MenuView`: the account list, per-provider groups, the ＋ button,
+refresh, settings and the usage window. Fixed width `Tray.popWidth` (362 pt), height driven by
+content.
+[`AppDelegate.setupStatusItem`](../Sources/AccountTray/AppDelegate.swift),
+[`MenuView.swift`](../Sources/AccountTray/MenuView.swift),
+[`TrayTheme.swift`](../Sources/AccountTray/TrayTheme.swift)
+
+### meter / fuel gauge
+
+`MeterBar`, the capsule bar in the popover; it renders the same three
+[segments](#segments-lead--gap--tail) as the menu-bar gauge so a window that looks alarming in the
+menu bar looks alarming when you open the popover to find out why. "Fuel gauge" is the code's own
+informal name for the colour ramp (`Tray.status`), which is keyed by **remaining** fraction: red
+below 0.15, amber below 0.35, else green. `Tray.pace` is the same colour lifted toward white for the
+gap segment.
+[`Sources/AccountTray/TrayTheme.swift`](../Sources/AccountTray/TrayTheme.swift)
+
+### compact metric
+
+The `5h ▮ 78%` element on a collapsed account row: the number and the bar are both "% used", while
+the colour is by "% remaining".
+[`CompactMetric`](../Sources/AccountTray/TrayTheme.swift),
+[`CompactAccountRow.swift`](../Sources/AccountTray/CompactAccountRow.swift)
+
+### expanded row
+
+The account row opened to its full breakdown (windows, resets, buckets, static limits, balance,
+manage/sign-out). Tracked by `StatusModel.expandedKey`, which holds a
+[pool key](#pool-key).
+[`Sources/AccountTray/StatusModel.swift`](../Sources/AccountTray/StatusModel.swift),
+[`CompactAccountRow.swift`](../Sources/AccountTray/CompactAccountRow.swift)
+
+### toast
+
+A transient message strip at the bottom of the popover, auto-dismissed after 3.2 s (switch
+confirmations, refresh, [reset toast](#reset-toast-distinct-from-a-recovered-notice)).
+[`StatusModel.flash`](../Sources/AccountTray/StatusModel.swift)
+
+### window mode
+
+Which panel the single Settings window shows: `.settings` or `.add`. The [usage
+window](#the-usage-stats-window) is a *separate* `NSWindow`, because the settings window is pinned
+to the popover's width.
+[`StatusModel.WindowMode`](../Sources/AccountTray/StatusModel.swift),
+[`AppDelegate.openSettings` / `openStats`](../Sources/AccountTray/AppDelegate.swift)
+
+### design tokens
+
+The `Tokens` struct: the light/dark colour palette (surfaces, hairlines, accent, green/amber/red)
+the whole UI draws from, mirroring the prototype's CSS. See
+[`DESIGN.md`](../DESIGN.md) for the type scale and palette this derives from.
+[`Sources/AccountTray/TrayTheme.swift`](../Sources/AccountTray/TrayTheme.swift)
+
+---
+
+## The usage (stats) window
+
+Everything here is mined from the agent CLIs' **local** session logs; nothing is sent anywhere.
+
+### agent CLI
+
+`AgentCLI`: `claudeCode`, `codex`, `geminiCLI` — the log sources, deliberately a separate enum from
+[`ProviderID`](#provider-id) (there is no DeepSeek CLI log), mapped back to provider identity only
+for drawing the chip.
+[`Sources/AccountTrayCore/stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift),
+[`StatsView.providerID`](../Sources/AccountTray/StatsView.swift)
+
+### session
+
+One transcript / rollout file rolled into a `SessionStat`: id, start/end, tokens, per-model split,
+tool calls, peak context. Claude sessions come from `~/.claude/projects/**/<sessionId>.jsonl`, Codex
+from `~/.codex/sessions/**.jsonl`, Gemini from `~/.gemini/tmp/*/chats/*.jsonl`.
+[`stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift),
+[`stats/UsageStatsScanner.swift`](../Sources/AccountTrayCore/stats/UsageStatsScanner.swift)
+
+### subagent thread
+
+A Codex sub-session that gets its own rollout file (`thread_source == "subagent"`, or a
+`source.subagent` payload). Counted as `subagentSessions`, not `sessions`, so the session count is
+not inflated and per-session averages are not deflated. Claude Code logs subagent turns *inside* the
+parent transcript, so its sub-sessions are simply folded in.
+[`stats/CodexRolloutParser.swift`](../Sources/AccountTrayCore/stats/CodexRolloutParser.swift),
+[`stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift)
+
+### runs
+
+`sessions + subagentSessions`, the denominator for per-session averages: averages should describe
+agent runs, not only user-started ones.
+[`CLIStats.runs`](../Sources/AccountTrayCore/stats/UsageStats.swift)
+
+### token totals
+
+`TokenTotals`, normalised to a **disjoint** convention across CLIs: `input` is uncached prompt
+tokens only, `cacheRead` / `cacheWrite5m` / `cacheWrite1h` counted separately, `output` includes
+`reasoning` (tracked as a subset, never added to `total`). Claude's logs are already disjoint; the
+Codex parser subtracts `cached_input_tokens` before filling this in.
+[`stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift)
+
+### API-equivalent cost
+
+What a session's tokens *would* bill at published list prices, not what a subscription actually
+charged. Rates are USD per **million** tokens; Anthropic's are built in, and cache rates default to
+0.1× / 1.25× / 2× of input when unspecified.
+[`stats/ModelPricing.swift`](../Sources/AccountTrayCore/stats/ModelPricing.swift)
+
+### measured cost
+
+A cost the CLI recorded itself (Claude's `cost-state.totalCostUSD`). It wins over the pricing table
+wherever a transcript has it (`SessionCost.measured`).
+[`stats/ClaudeTranscriptParser.swift`](../Sources/AccountTrayCore/stats/ClaudeTranscriptParser.swift),
+[`stats/ModelPricing.swift`](../Sources/AccountTrayCore/stats/ModelPricing.swift)
+
+### unpriced model / session
+
+A model with no rate in the table (OpenAI's and Google's are deliberately absent rather than
+guessed). Its tokens are counted but excluded from `costUSD`, and the window names the models. Rates
+can be added per million tokens in `~/.config/account-tray/pricing.json`; lookup is longest-prefix,
+so `claude-opus-5` matches a dated `claude-opus-5-20260401`.
+[`stats/ModelPricing.swift`](../Sources/AccountTrayCore/stats/ModelPricing.swift)
+
+### recorded model time
+
+Summed `measuredAPIDurationMs`, i.e. only what a CLI logged itself (Claude's
+`cost-state.totalAPIDuration`). Codex and Gemini CLI log none, and the UI says "not recorded by
+these CLIs" rather than inferring it from wall-clock gaps. **Coverage** is the share of runs that
+carried such a figure.
+[`stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift),
+[`Sources/AccountTray/StatsView.swift`](../Sources/AccountTray/StatsView.swift)
+
+### peak context
+
+`maxContextTokens`: the largest prompt actually sent in a session (input + cache read + cache
+write), *not* the model's context ceiling. The window shows its average per CLI ("avg peak prompt").
+[`stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift),
+[`StatsView.metricGrid`](../Sources/AccountTray/StatsView.swift)
+
+### scan cache
+
+Per-file parse results keyed by `(size, mtime)` in `~/.config/account-tray/usage-stats-cache.json`
+(envelope `version: 2`), so a rescan only re-reads files that grew or appeared. `filesScanned` vs
+`reparsedFiles` reports the split.
+[`stats/UsageStatsScanner.swift`](../Sources/AccountTrayCore/stats/UsageStatsScanner.swift)
+
+### since
+
+The oldest session start seen, i.e. the span the totals actually cover. It is derived from the logs,
+not a chosen reporting period.
+[`UsageStatsSummary`](../Sources/AccountTrayCore/stats/UsageStats.swift)
+
+### hero tile (UI-only)
+
+The three headline numbers at the top of the usage window: TOKENS, COST, MODEL TIME.
+[`StatsView.hero`](../Sources/AccountTray/StatsView.swift)
+
+---
+
+## Build and release
+
+### version
+
+A single integer in the `VERSION` file, stamped into both `CFBundleShortVersionString` and
+`CFBundleVersion` at bundle time. Bump it in the same change as any non-minor code change.
+[`VERSION`](../VERSION), [`packaging/bundle.sh`](../packaging/bundle.sh)
+
+### versioned release
+
+On a green push to `main`, CI cuts `v<VERSION>` through the Forgejo releases API **only if that tag
+is not published yet**; docs/CI-only commits therefore release nothing. There is no separate
+"snapshot" or nightly release channel — an unreleased local build is just `./packaging/bundle.sh`
+output, ad-hoc signed and unversioned beyond the `VERSION` stamp. (In this codebase "snapshot"
+otherwise means the [Codex rate-limit snapshot](#snapshot-codex).)
+[`.forgejo/workflows/ci.yml`](../.forgejo/workflows/ci.yml)
+
+### ad-hoc signed
+
+`codesign -s -`, the default local/release signing. It yields a new code identity per build, which
+is why keychain ACLs stop matching and the [vault](#vault) exists; a Developer ID identity
+(`CODESIGN_IDENTITY`) plus notarization is the alternative.
+[`packaging/bundle.sh`](../packaging/bundle.sh), [`docs/DISTRIBUTION.md`](DISTRIBUTION.md)
+
+### UI-testing mode
+
+`--uitesting` swaps in an in-memory secret store and a throwaway config file so an XCUITest run
+never touches the real Keychain, the real config, or the provider-native locations.
+[`Sources/AccountTray/AppEnv.swift`](../Sources/AccountTray/AppEnv.swift)
+
+---
+
+## Known drift (README vs code)
+
+Where these disagree, the code is what ships.
+
+1. **The menu-bar glance is bars, not text.** README ("The menu-bar glance shows the active Claude
+   account's 5-hour remaining as `% · countdown`") predates the bar gauge. The status button is now
+   image-only: one row per provider, mark + bar, and the textual reading (`15%[+5]`, which is spend
+   plus a *pace bracket*, not a countdown) moved to the tooltip and accessibility label.
+   [`AppDelegate.updateButton`](../Sources/AccountTray/AppDelegate.swift),
+   [`StatusBarGlyph.swift`](../Sources/AccountTray/StatusBarGlyph.swift),
+   [`GlanceFormat.swift`](../Sources/AccountTrayCore/GlanceFormat.swift)
+
+2. **"1w" is a UI label; the parsers say "7d".** README's provider table says "5h / 1w windows"; the
+`Window.label` values produced are `"5h"` and `"7d"`, and only the compact row prints "1w".
+[`parsers/ClaudeUsageParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeUsageParser.swift),
+[`CompactAccountRow.swift`](../Sources/AccountTray/CompactAccountRow.swift)
+
+3. **"Credentials live in the macOS Keychain pool" is the default, not the whole story.** With
+`vault.json` present, the app pool lives in the vault and the keychain is used only for
+provider-native items. [`AppEnv.secretStore`](../Sources/AccountTray/AppEnv.swift)
+
+4. **`Provider.currentActiveEmail()` is not what detects the active account.**
+`ClaudeProvider.currentActiveEmail()` returns the sentinel string `"active"` rather than an email.
+Active-account detection goes through [`ActiveDetector`](#active-account) instead; the protocol
+method has no call site outside the implementations themselves (`grep -rn currentActiveEmail Sources
+Tests`).
+[`providers/ClaudeProvider.swift`](../Sources/AccountTrayCore/providers/ClaudeProvider.swift)
