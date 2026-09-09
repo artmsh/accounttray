@@ -10,11 +10,6 @@ import AccountTrayCore
 private let ORDER: [ProviderID] = [.claude, .codex, .gemini, .deepseek]
 private let kHeaderH: CGFloat = 43.5 // top(9) + button(25) + bottom(9) + divider(0.5)
 
-private struct GroupsHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 /// Resizes the hosting window to a target size.
 /// Uses `viewDidMoveToWindow` to catch the first moment `self.window` is non-nil,
 /// then also fires on every SwiftUI update so height changes from PreferenceKey take effect.
@@ -49,14 +44,14 @@ struct MenuView: View {
     var onOpenPanel: (StatusModel.WindowMode) -> Void = { _ in }
     var onOpenStats: () -> Void = {}
     @Environment(\.colorScheme) private var scheme
-    @State private var groupsH: CGFloat = 120
+    @State private var groupsH: CGFloat = Tray.popInitialListHeight
 
     var body: some View {
         let t = Tokens(scheme)
         // Cap against the screen height (minus room for the menu bar + a bottom margin) rather than
         // a fixed constant, so more provider rows keep growing the popover instead of scrolling.
         let screenCap = (NSScreen.main?.visibleFrame.height ?? 900) - kHeaderH - 80
-        let scrollH = min(groupsH, max(screenCap, 240))
+        let scrollH = min(max(groupsH, Tray.popMinListHeight), screenCap)
         ZStack {
             VStack(spacing: 0) {
                 header(t)
@@ -87,7 +82,6 @@ struct MenuView: View {
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: model.toast)
         .animation(.easeOut(duration: 0.16), value: model.confirmTarget)
-        .onPreferenceChange(GroupsHeightKey.self) { h in if h > 0 { groupsH = h } }
         .background(WindowHeightSetter(width: Tray.popWidth, height: kHeaderH + scrollH))
     }
 
@@ -143,9 +137,19 @@ struct MenuView: View {
             }
             Color.clear.frame(height: 6)
         }
+        // The measured height is pushed straight into `groupsH`: a PreferenceKey does not survive
+        // the trip out of the ScrollView here (the GeometryReader measures the real content height,
+        // but `onPreferenceChange` only ever saw 0), which pinned the popover at its seed height.
         .background(GeometryReader { g in
-            Color.clear.preference(key: GroupsHeightKey.self, value: g.size.height)
+            Color.clear
+                .onAppear { setGroupsHeight(g.size.height) }
+                .onChange(of: g.size.height) { h in setGroupsHeight(h) }
         })
+    }
+
+    private func setGroupsHeight(_ h: CGFloat) {
+        guard h > 0, abs(h - groupsH) > 0.5 else { return }
+        DispatchQueue.main.async { groupsH = h }
     }
 
     private func groupHeader(_ t: Tokens, _ g: ProviderID) -> some View {

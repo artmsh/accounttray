@@ -184,14 +184,19 @@ final class StatusModel: ObservableObject {
         config.accounts.first { $0.provider == .claude && isActive($0) }
             ?? config.accounts.first { $0.provider == .claude }
     }
-    /// Menu-bar glance: "78% · 2h14m" + the 5h remaining fraction (label colors it).
+    /// Menu-bar glance: spent percent plus a pace bracket — "15%[+5]" (see `GlanceFormat`).
+    /// The 5h remaining fraction rides along for callers that want to tint by headroom.
     var glance: (text: String, remaining: Double)? {
-        guard let a = activeClaudeAccount, case .success? = reports[a] else { return nil }
-        let vm = RowVM(account: a, result: reports[a])
-        guard vm.kind == .windowed, let rem = vm.h5remaining else { return nil }
-        let p = Int((rem * 100).rounded())
-        let reset = (vm.h5reset ?? "").replacingOccurrences(of: " ", with: "")
-        return (reset.isEmpty ? "\(p)%" : "\(p)% · \(reset)", rem)
+        guard let a = activeClaudeAccount, case .success(let report)? = reports[a] else { return nil }
+        guard let w = report.windows.first(where: { win in
+            let l = win.label.lowercased()
+            return ["5", "hour", "5h", "5-hour"].contains { l.contains($0) }
+        }) ?? report.windows.first else { return nil }
+        let spent = min(max(w.usedPercent, 0), 100)
+        let elapsed = GlanceFormat.elapsedFraction(
+            resetsAt: w.resetsAt,
+            windowSeconds: GlanceFormat.windowSeconds(forLabel: w.label))
+        return (GlanceFormat.text(spentPercent: spent, elapsedFraction: elapsed), 1 - spent / 100)
     }
 
     /// Detect a window that just reset (was busy, now near-empty) and notify once.

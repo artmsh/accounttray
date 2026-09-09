@@ -68,27 +68,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let g = glance {
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
-                .foregroundColor: glanceNSColor(g.remaining),
+                .foregroundColor: NSColor.white,
             ]
-            button.attributedTitle = NSAttributedString(string: " \(g.text)", attributes: attrs)
-            button.imagePosition = .imageLeading
+            button.attributedTitle = NSAttributedString(string: "\(g.text) ", attributes: attrs)
+            button.image = claudeMarkImage()
+            button.imagePosition = .imageTrailing
         } else {
             button.attributedTitle = NSAttributedString(string: "")
+            button.image = gaugeImage()
             button.imagePosition = .imageOnly
         }
     }
 
-    private func glanceNSColor(_ rem: Double) -> NSColor {
-        let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        if isDark {
-            if rem < 0.15 { return NSColor(red: 1.00, green: 0.41, blue: 0.38, alpha: 1) }
-            if rem < 0.35 { return NSColor(red: 1.00, green: 0.70, blue: 0.25, alpha: 1) }
-            return NSColor(red: 0.20, green: 0.82, blue: 0.48, alpha: 1)
-        } else {
-            if rem < 0.15 { return NSColor(red: 0.75, green: 0.22, blue: 0.17, alpha: 1) }
-            if rem < 0.35 { return NSColor(red: 0.73, green: 0.47, blue: 0.05, alpha: 1) }
-            return NSColor(red: 0.11, green: 0.62, blue: 0.33, alpha: 1)
-        }
+    /// The Claude provider chip (rounded square + "C") rasterized for the status bar.
+    /// Not a template image — the mark keeps its brand fill next to the white glance text.
+    private func claudeMarkImage() -> NSImage {
+        let sz: CGFloat = 14
+        let img = NSImage(size: NSSize(width: sz, height: sz))
+        img.lockFocus()
+        let info = ProviderInfo.of(.claude)
+        let rect = NSRect(x: 0, y: 0, width: sz, height: sz)
+        let path = NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4)
+        NSColor(srgbRed: 0xC2 / 255, green: 0x61 / 255, blue: 0x3F / 255, alpha: 1).setFill()
+        path.fill()
+        let letter = NSAttributedString(string: info.mark, attributes: [
+            .font: NSFont.systemFont(ofSize: sz * 0.62, weight: .heavy),
+            .foregroundColor: NSColor.white,
+        ])
+        let ls = letter.size()
+        letter.draw(at: NSPoint(x: (sz - ls.width) / 2, y: (sz - ls.height) / 2))
+        img.unlockFocus()
+        img.isTemplate = false
+        return img
     }
 
     private func gaugeImage() -> NSImage {

@@ -46,6 +46,10 @@ struct Tokens {
 
 enum Tray {
     static let popWidth: CGFloat = 362
+    /// Seed height for the popover's account list, used until the real content height is measured.
+    static let popInitialListHeight: CGFloat = 320
+    /// The list never renders shorter than this, so a single account still gets a usable window.
+    static let popMinListHeight: CGFloat = 260
 
     /// Fuel-gauge status by REMAINING fraction (green → amber → red as it depletes).
     static func status(remaining: Double, _ scheme: ColorScheme) -> Color {
