@@ -18,7 +18,7 @@ enum QuitLog {
     /// `keySenderPIDAttr` can only be read off an event AppKit actually received.
     static func reason(isQuitEvent: Bool, senderPID: pid_t?,
                        senderName: (pid_t) -> String? = processName) -> String {
-        guard isQuitEvent else { return "in-app (Quit button, ⌘Q, or SIGTERM)" }
+        guard isQuitEvent else { return "in-app (Quit button or ⌘Q)" }
         guard let senderPID else { return "Apple event from an unidentified sender" }
         return "Apple event from \(senderName(senderPID) ?? "unknown") (pid \(senderPID))"
     }
@@ -46,6 +46,36 @@ enum QuitLog {
         f.dateFormat = "yyyy-MM-dd HH:mm:ssZ"
         return f
     }()
+
+    /// Kept alive for the process lifetime; main-actor isolated because installation and
+    /// the handlers both run there.
+    @MainActor private static var signalSources: [DispatchSourceSignal] = []
+
+    /// A signalled death runs no delegate method — `applicationShouldTerminate` is never called
+    /// and, unlike a crash, nothing lands in DiagnosticReports either, so an unrecorded SIGTERM
+    /// is indistinguishable from the SIGKILL/jetsam case this log exists to separate out.
+    /// The default disposition is suppressed so the dispatch source is the one that reacts.
+    @MainActor static func installSignalHandlers() {
+        for sig in [SIGTERM, SIGINT, SIGHUP] {
+            signal(sig, SIG_IGN)
+            let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            src.setEventHandler {
+                record("killed by \(signalName(sig)) — some process signalled this one")
+                exit(128 + sig)
+            }
+            src.resume()
+            signalSources.append(src)
+        }
+    }
+
+    static func signalName(_ sig: Int32) -> String {
+        switch sig {
+        case SIGTERM: return "SIGTERM"
+        case SIGINT: return "SIGINT"
+        case SIGHUP: return "SIGHUP"
+        default: return "signal \(sig)"
+        }
+    }
 
     static func record(_ reason: String, to url: URL = fileURL, now: Date = Date()) {
         let stamp = stampFormatter.string(from: now)

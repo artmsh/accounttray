@@ -4,7 +4,7 @@ import AppKit
 
 final class QuitLogTests: XCTestCase {
     func testNonQuitEventReadsAsInApp() {
-        // The Quit button and a SIGTERM both terminate with no Apple event in flight.
+        // The Quit button and ⌘Q both terminate with no Apple event in flight.
         XCTAssertTrue(QuitLog.reason(event: nil).hasPrefix("in-app"))
         let open = NSAppleEventDescriptor.appleEvent(withEventClass: kCoreEventClass,
                                                     eventID: kAEOpenApplication,

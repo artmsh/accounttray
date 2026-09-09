@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var glanceCancellable: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        QuitLog.installSignalHandlers()
         model.start()
         setupStatusItem()
         // QA seam: bring up the usage window without the menu-bar dance, so the real app (not
