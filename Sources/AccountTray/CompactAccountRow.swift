@@ -235,12 +235,14 @@ struct AccountDetail: View {
                            reset: "Resets in \(vm.h5reset ?? "—")",
                            remaining: vm.h5remaining ?? 1,
                            usedPct: vm.h5usedPct ?? 0,
+                           elapsed: vm.h5elapsed,
                            note: nil)
                 Rectangle().fill(t.hair).frame(height: 0.5).padding(.horizontal, 14)
                 DetailLine(title: "Weekly window",
                            reset: "Resets \(vm.weekReset ?? "—")",
                            remaining: vm.weekRemaining ?? 1,
                            usedPct: vm.weekUsedPct ?? 0,
+                           elapsed: vm.weekElapsed,
                            note: nil)
             case .buckets:
                 ForEach(vm.buckets) { b in
@@ -248,6 +250,9 @@ struct AccountDetail: View {
                                reset: "Resets in \(b.reset)",
                                remaining: b.remaining ?? 1,
                                usedPct: Tray.usedPct(remaining: b.remaining ?? 1),
+                               // Rolling buckets report no window length, so there is no clock
+                               // to place a pace mark against.
+                               elapsed: nil,
                                note: nil)
                     Rectangle().fill(t.hair).frame(height: 0.5).padding(.horizontal, 14)
                 }
@@ -348,6 +353,7 @@ private struct DetailLine: View {
     let reset: String
     let remaining: Double   // drives the status colour (Tray.status keys off remaining)
     let usedPct: Int        // …and the bar, which fills with what the "% used" label says
+    let elapsed: Double?    // …and its pace mark, when the window's reset time gives one
     let note: String?
 
     @Environment(\.colorScheme) private var scheme
@@ -368,6 +374,7 @@ private struct DetailLine: View {
             HStack(spacing: 9) {
                 MeterBar(fill: Double(usedPct) / 100,
                          color: col,
+                         pace: elapsed,
                          height: 6)
                 Text("\(usedPct)%")
                     .font(.system(size: 11, weight: .bold, design: .monospaced))

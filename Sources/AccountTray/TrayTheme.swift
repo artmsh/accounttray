@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import AccountTrayCore
 
@@ -57,6 +58,20 @@ enum Tray {
         if remaining < 0.15 { return t.red }
         if remaining < 0.35 { return t.amber }
         return t.green
+    }
+
+    /// The stretch the clock has passed but the spend has not — quota earned and still unspent.
+    ///
+    /// The status colour lifted toward white rather than faded with alpha: it has to read as the
+    /// *same* fuel in a different state, and it has to survive on a translucent popover and on a
+    /// menu bar whose ground is somebody's wallpaper, where a 45%-alpha green just turns muddy.
+    /// Derived from `status` rather than pinned to a green, so the pale tint follows the bar when
+    /// the quota runs down into amber and red.
+    static func pace(remaining: Double, _ scheme: ColorScheme) -> Color {
+        let base = NSColor(status(remaining: remaining, scheme)).usingColorSpace(.sRGB)
+        guard let lifted = base?.blended(withFraction: scheme == .dark ? 0.55 : 0.45, of: .white)
+        else { return status(remaining: remaining, scheme) }
+        return Color(nsColor: lifted)
     }
 
     /// The "% used" the meters show, derived from a remaining fraction.
@@ -148,23 +163,50 @@ struct ProviderChip: View {
 }
 
 /// Capsule meter; `fill` (0–1) is the painted portion, min 2.5% so it never vanishes.
+///
+/// Given a `pace`, it reads the way the menu-bar gauge does (`GlanceFormat.segments`): spend, then
+/// the stretch where spend and the clock disagree, then what neither has reached. Same three
+/// quantities, same colours — a window that looks alarming in the menu bar has to look alarming
+/// when the popover is opened to find out why.
 struct MeterBar: View {
     /// Fraction of the track to paint, 0…1. Callers pass whatever the number next to the bar
     /// means: the detail rows read "% used", the compact row reads "% remaining".
     let fill: Double
     let color: Color
+    /// Elapsed share of the window, when the reset time says. Without it the bar stays the plain
+    /// two-part meter rather than inventing a pace mark.
+    var pace: Double?
     var height: CGFloat = 6
     @Environment(\.colorScheme) private var scheme
+
     var body: some View {
         let t = Tokens(scheme)
         GeometryReader { geo in
             Capsule().fill(t.track)
-                .overlay(alignment: .leading) {
-                    Capsule().fill(color)
-                        .frame(width: geo.size.width * CGFloat(min(max(fill, 0.025), 1)))
-                }
+                .overlay(alignment: .leading) { segments(t, width: geo.size.width) }
+                .clipShape(Capsule())
         }
         .frame(height: height)
+    }
+
+    @ViewBuilder private func segments(_ t: Tokens, width: CGFloat) -> some View {
+        if let pace {
+            let s = GlanceFormat.segments(spentPercent: fill * 100, elapsedFraction: pace)
+            let spent = s.aheadOfPace ? s.lead + s.gap : s.lead
+            HStack(spacing: 0) {
+                Rectangle().fill(color).frame(width: width * s.lead)
+                // The 1pt hairline is punched out of the group, not painted over it: the popover's
+                // ground is translucent material, so any "divider colour" would be wrong against it.
+                Rectangle().fill(.white).frame(width: s.lead > 0 && s.gap > 0 ? 1 : 0)
+                    .blendMode(.destinationOut)
+                Rectangle()
+                    .fill(s.aheadOfPace ? t.red : Tray.pace(remaining: 1 - spent, scheme))
+                    .frame(width: max(0, width * s.gap - (s.lead > 0 && s.gap > 0 ? 1 : 0)))
+            }
+            .compositingGroup()
+        } else {
+            Capsule().fill(color).frame(width: width * CGFloat(min(max(fill, 0.025), 1)))
+        }
     }
 }
 
@@ -230,9 +272,13 @@ struct RowVM {
     let h5remaining: Double?
     let h5reset: String?
     let h5usedPct: Int?
+    /// Elapsed share of each window, for the meter's pace mark. Nil when the provider reported no
+    /// reset time — there is then no clock to compare the spend against.
+    let h5elapsed: Double?
     let weekRemaining: Double?
     let weekReset: String?
     let weekUsedPct: Int?
+    let weekElapsed: Double?
     // gemini rolling buckets
     let buckets: [BucketVM]
     // gemini optional static RPM/RPD/TPM/TPD ceilings (gcpProject-gated)
@@ -246,13 +292,13 @@ struct RowVM {
         switch result {
         case .none:
             kind = .loading; plan = nil
-            h5remaining = nil; h5reset = nil; h5usedPct = nil
-            weekRemaining = nil; weekReset = nil; weekUsedPct = nil
+            h5remaining = nil; h5reset = nil; h5usedPct = nil; h5elapsed = nil
+            weekRemaining = nil; weekReset = nil; weekUsedPct = nil; weekElapsed = nil
             buckets = []; staticLimits = []; extra = nil; credits = nil; renews = nil
         case .failure:
             kind = .failed; plan = nil
-            h5remaining = nil; h5reset = nil; h5usedPct = nil
-            weekRemaining = nil; weekReset = nil; weekUsedPct = nil
+            h5remaining = nil; h5reset = nil; h5usedPct = nil; h5elapsed = nil
+            weekRemaining = nil; weekReset = nil; weekUsedPct = nil; weekElapsed = nil
             buckets = []; staticLimits = []; extra = nil; credits = nil; renews = nil
         case .success(let r):
             plan = r.plan
@@ -281,14 +327,26 @@ struct RowVM {
                 h5remaining = h5.map { 1 - min(max($0.usedPercent / 100, 0), 1) }
                 h5reset = h5.flatMap { $0.resetsAt }.map { Tray.countdown(to: $0, now: now) }
                 h5usedPct = h5.map { Int($0.usedPercent.rounded()) }
+                // Inlined rather than factored into a helper for the same reason the window type
+                // above is left to inference: naming it would mean naming `Window`.
+                h5elapsed = h5.flatMap {
+                    GlanceFormat.elapsedFraction(
+                        resetsAt: $0.resetsAt,
+                        windowSeconds: GlanceFormat.windowSeconds(forLabel: $0.label), now: now)
+                }
                 weekRemaining = week.map { 1 - min(max($0.usedPercent / 100, 0), 1) }
                 weekReset = week.flatMap { $0.resetsAt }.map { Tray.shortDate($0) }
                 weekUsedPct = week.map { Int($0.usedPercent.rounded()) }
+                weekElapsed = week.flatMap {
+                    GlanceFormat.elapsedFraction(
+                        resetsAt: $0.resetsAt,
+                        windowSeconds: GlanceFormat.windowSeconds(forLabel: $0.label), now: now)
+                }
                 buckets = []; staticLimits = []
             } else if !r.buckets.isEmpty {
                 kind = .buckets
-                h5remaining = nil; h5reset = nil; h5usedPct = nil
-                weekRemaining = nil; weekReset = nil; weekUsedPct = nil
+                h5remaining = nil; h5reset = nil; h5usedPct = nil; h5elapsed = nil
+                weekRemaining = nil; weekReset = nil; weekUsedPct = nil; weekElapsed = nil
                 buckets = r.buckets.map {
                     BucketVM(model: $0.model, remaining: $0.remainingFraction,
                              reset: Tray.countdown(to: $0.resetsAt, now: now))
@@ -298,8 +356,8 @@ struct RowVM {
                 }
             } else {
                 kind = .balance
-                h5remaining = nil; h5reset = nil; h5usedPct = nil
-                weekRemaining = nil; weekReset = nil; weekUsedPct = nil
+                h5remaining = nil; h5reset = nil; h5usedPct = nil; h5elapsed = nil
+                weekRemaining = nil; weekReset = nil; weekUsedPct = nil; weekElapsed = nil
                 buckets = []; staticLimits = []
             }
         }

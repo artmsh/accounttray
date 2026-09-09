@@ -41,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self else { return }
-                self.updateButton(self.model.glance)
+                self.updateButton(self.model.glances)
             }
 
         let menuVC = NSHostingController(
@@ -65,21 +65,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// The item is image-only in both states: the glance is a bar now, so there is no title to set
-    /// and no second width driver fighting the `variableLength` item. The reading the bar replaced
+    /// and no second width driver fighting the `variableLength` item. The reading the bars replaced
     /// moves to the tooltip and the accessibility label, where it is still reachable.
-    private func updateButton(_ glance: StatusModel.Glance?) {
+    private func updateButton(_ glances: [StatusModel.Glance]) {
         guard let button = statusItem?.button else { return }
         button.attributedTitle = NSAttributedString(string: "")
         button.imagePosition = .imageOnly
-        if let g = glance {
-            button.image = StatusBarGlyph.image(g.segments)
-            button.toolTip = g.text
-            button.setAccessibilityLabel("Claude usage \(g.text)")
-        } else {
+        let rows = glances.compactMap { g in
+            StatusBarGlyph.Mark.of(g.provider).map {
+                StatusBarGlyph.Row(mark: $0, segments: g.segments)
+            }
+        }
+        guard !rows.isEmpty else {
             button.image = gaugeImage()
             button.toolTip = nil
             button.setAccessibilityLabel("AccountTray")
+            return
         }
+        button.image = StatusBarGlyph.image(rows)
+        // Named per row: two anonymous bars would leave the tooltip saying which is which and the
+        // accessibility label not saying it at all.
+        let reading = glances
+            .map { "\(ProviderInfo.of($0.provider).name) \($0.text)" }
+            .joined(separator: " · ")
+        button.toolTip = reading
+        button.setAccessibilityLabel(reading)
     }
 
     private func gaugeImage() -> NSImage {

@@ -1,5 +1,6 @@
 import XCTest
 import AppKit
+import SwiftUI
 import AccountTrayCore
 @testable import AccountTray
 
@@ -7,15 +8,18 @@ final class StatusBarGlyphTests: XCTestCase {
     func testClaudeMarkParsesAsArtworkRatherThanAnEmptyImage() {
         // The mark is SVG source handed to AppKit's own parser; a typo in the path data yields a
         // blank image rather than a build error, so assert the pixels exist.
-        let img = StatusBarGlyph.image(nil)
-        XCTAssertEqual(img.size, StatusBarGlyph.size)
-        XCTAssertTrue(hasColouredPixels(img), "the Claude mark drew nothing")
+        for mark in [StatusBarGlyph.Mark.claude, .openAI] {
+            let img = StatusBarGlyph.image([.init(mark: mark, segments: nil)])
+            XCTAssertEqual(img.size, StatusBarGlyph.size(rows: 1))
+            XCTAssertTrue(hasColouredPixels(img), "\(mark) drew nothing")
+        }
     }
 
     func testGaugeDrawsSomethingForEveryState() {
         for (spent, elapsed) in [(2.0, 0.21), (50.0, 0.21), (95.0, 0.99), (0.0, nil)] as [(Double, Double?)] {
             let s = GlanceFormat.segments(spentPercent: spent, elapsedFraction: elapsed)
-            XCTAssertTrue(hasColouredPixels(StatusBarGlyph.image(s)), "\(spent)/\(elapsed as Any)")
+            XCTAssertTrue(hasColouredPixels(StatusBarGlyph.image([.init(mark: .claude, segments: s)])),
+                          "\(spent)/\(elapsed as Any)")
         }
     }
 
@@ -24,8 +28,9 @@ final class StatusBarGlyphTests: XCTestCase {
         // image reads at draw time — this is what lets a light/dark switch repaint it without an
         // appearance observer, so a glyph identical in both would mean that wiring is dead.
         let s = GlanceFormat.segments(spentPercent: 40, elapsedFraction: 0.2)
-        let light = try png(StatusBarGlyph.image(s), appearance: .aqua)
-        let dark = try png(StatusBarGlyph.image(s), appearance: .darkAqua)
+        let rows = [StatusBarGlyph.Row(mark: .claude, segments: s)]
+        let light = try png(StatusBarGlyph.image(rows), appearance: .aqua)
+        let dark = try png(StatusBarGlyph.image(rows), appearance: .darkAqua)
         XCTAssertNotEqual(light, dark)
     }
 
@@ -63,6 +68,30 @@ final class StatusBarGlyphTests: XCTestCase {
         }
     }
 
+    func testPaceTintStaysInTheStatusHueButReadsApartFromIt() throws {
+        // The headroom stretch has to be tellable from the spend beside it at 6pt tall, and it has
+        // to follow the bar into amber and red rather than being a fixed green.
+        for scheme in [ColorScheme.dark, .light] {
+            for remaining in [0.9, 0.2, 0.05] {
+                let status = try XCTUnwrap(NSColor(Tray.status(remaining: remaining, scheme))
+                    .usingColorSpace(.sRGB))
+                let pace = try XCTUnwrap(NSColor(Tray.pace(remaining: remaining, scheme))
+                    .usingColorSpace(.sRGB))
+                // Luminance, not HSB brightness: amber and red already sit at brightness 1, where
+                // lifting toward white shows up as luminance and saturation, never as "brighter".
+                func luma(_ c: NSColor) -> CGFloat {
+                    0.299 * c.redComponent + 0.587 * c.greenComponent + 0.114 * c.blueComponent
+                }
+                XCTAssertGreaterThan(luma(pace), luma(status) + 0.08,
+                                     "pace should read lighter (\(scheme), \(remaining))")
+                XCTAssertEqual(pace.hueComponent, status.hueComponent, accuracy: 0.02,
+                               "pace should stay the same fuel (\(scheme), \(remaining))")
+                XCTAssertGreaterThan(pace.saturationComponent, 0.1,
+                                     "pace should not wash out to grey (\(scheme), \(remaining))")
+            }
+        }
+    }
+
     /// Writes the real glyph out for eyeballing: the menu bar can be auto-hidden, in which case a
     /// screenshot of the status item is not obtainable and a rasterized PNG is the only look at it.
     /// Off by default — set `GLYPH_OUT` to a directory to collect the sheet.
@@ -88,7 +117,9 @@ final class StatusBarGlyphTests: XCTestCase {
                 ("over-pace", 50, 0.21), ("exhausted", 98, 0.5), ("no-pace", 65, nil),
             ]
         for (name, spent, elapsed) in cases {
-            let img = StatusBarGlyph.image(GlanceFormat.segments(spentPercent: spent, elapsedFraction: elapsed))
+            let seg = GlanceFormat.segments(spentPercent: spent, elapsedFraction: elapsed)
+            let img = StatusBarGlyph.image([.init(mark: .claude, segments: seg),
+                                            .init(mark: .openAI, segments: seg)])
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 let data = try png(img, appearance: appearance, scale: 8, ground: appearance == .darkAqua
                                    ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.93, alpha: 1))
