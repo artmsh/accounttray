@@ -6,14 +6,19 @@ import AccountTrayCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = StatusModel()
+    let statsModel = StatsModel()
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var settingsController: NSWindowController?
+    private var statsController: NSWindowController?
     private var glanceCancellable: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.start()
         setupStatusItem()
+        // QA seam: bring up the usage window without the menu-bar dance, so the real app (not
+        // just unit tests) can be exercised on the surface where AppKit sizing bugs show up.
+        if CommandLine.arguments.contains("--open-stats") { openStats() }
     }
 
     // Defensive: this is an accessory/LSUIElement app that must stay resident via the status item
@@ -37,9 +42,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
 
         let menuVC = NSHostingController(
-            rootView: MenuView(model: model, onOpenPanel: { [weak self] mode in
-                self?.openSettings(mode: mode)
-            })
+            rootView: MenuView(model: model,
+                               onOpenPanel: { [weak self] mode in self?.openSettings(mode: mode) },
+                               onOpenStats: { [weak self] in self?.openStats() })
         )
         // MenuView already drives its own size via TrayResizer/WindowHeightSetter (needed to grow
         // the popover with account-row content — see 8499b02). Leaving NSHostingController's
@@ -151,10 +156,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
     }
 
+    /// Global usage stats. Its own window rather than a third `WindowMode`: the settings window
+    /// is pinned to the popover width and a fixed height, which a stats table cannot live in.
+    func openStats() {
+        NSApp.setActivationPolicy(.regular)
+        if statsController == nil {
+            let vc = NSHostingController(rootView: StatsView(model: statsModel))
+            let window = NSWindow(contentViewController: vc)
+            window.title = "AccountTray Usage"
+            window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+            window.delegate = self
+            window.identifier = NSUserInterfaceItemIdentifier("stats")
+            // Same reason as the settings window: NSHostingController's automatic content-driven
+            // resize recurses through windowDidLayout on every relayout. We size once and let the
+            // user resize from there (min only — a fixed min == max would make it unresizable).
+            vc.sizingOptions = []
+            window.contentMinSize = NSSize(width: 520, height: 420)
+            window.setContentSize(NSSize(width: 620, height: 640))
+            window.center()
+            statsController = NSWindowController(window: window)
+        }
+        statsController?.showWindow(nil)
+        statsController?.window?.makeKeyAndOrderFront(nil)
+        if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+        statsModel.loadIfNeeded()
+    }
+
     nonisolated func windowWillClose(_ notification: Notification) {
+        // Only the closing window's identity crosses the isolation boundary; `Notification`
+        // itself is not Sendable.
+        let closing = (notification.object as AnyObject?).map(ObjectIdentifier.init)
         MainActor.assumeIsolated {
-            settingsController = nil
-            NSApp.setActivationPolicy(.accessory)
+            func isClosing(_ w: NSWindow?) -> Bool {
+                guard let w, let closing else { return false }
+                return ObjectIdentifier(w) == closing
+            }
+            if isClosing(statsController?.window) { statsController = nil }
+            if isClosing(settingsController?.window) { settingsController = nil }
+            // Only drop back to accessory once no app window is left standing.
+            let stillOpen = [settingsController?.window, statsController?.window]
+                .compactMap { $0 }.contains { $0.isVisible && !isClosing($0) }
+            if !stillOpen { NSApp.setActivationPolicy(.accessory) }
         }
     }
 }

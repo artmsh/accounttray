@@ -35,6 +35,10 @@ without a token yet read as "unavailable":
 - **Quota alerts** — opt-in system notifications when a window crosses 70 % (warning) or
   90 % (critical) used — or, for a DeepSeek balance, when it reaches zero — one per metric,
   with a recovered notice when it resets; toggled in Settings.
+- **Global usage window** (chart icon) — lifetime totals mined from the agent CLIs' own local
+  session logs: tokens, API-equivalent cost, recorded model time, session counts per CLI
+  (Codex subagent threads counted separately), average tool calls per session, median/mean
+  session length, and average peak context.
 - **Dark / light** — built on the system material + token palette.
 - Self-contained: no `clz` / `cb` / provider CLIs needed at runtime.
 
@@ -53,6 +57,27 @@ Or build from source:
 ```sh
 ./packaging/bundle.sh && open AccountTray.app
 ```
+
+## Usage stats
+
+The usage window reads `~/.claude/projects/**.jsonl`, `~/.codex/sessions/**.jsonl` and
+`~/.gemini/tmp/*/chats/*.jsonl` directly — nothing is sent anywhere. The first scan reads every
+transcript (a few gigabytes takes about a minute); results are cached per file by size+mtime in
+`~/.config/account-tray/usage-stats-cache.json`, so later opens are incremental and near-instant.
+
+Cost is **API-equivalent** — what the tokens would bill at published list prices, not what a
+subscription actually charged. Anthropic rates are built in (and Claude Code's own recorded
+`totalCostUSD` wins whenever a transcript has it); models with no published rate we can cite
+(OpenAI/Google) are counted in tokens but reported as *unpriced*. To include them, add rates
+per million tokens to `~/.config/account-tray/pricing.json`:
+
+```json
+{ "gpt-5-codex": { "input": 1.25, "output": 10.0, "cacheRead": 0.125 } }
+```
+
+`cacheRead` / `cacheWrite5m` / `cacheWrite1h` are optional and default to 0.1× / 1.25× / 2× input.
+"Model time" only counts what a CLI recorded itself (Claude Code's `totalAPIDuration`); Codex and
+Gemini CLI log none, and the window says so rather than guessing from wall-clock gaps.
 
 ## Configure
 

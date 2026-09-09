@@ -6,10 +6,12 @@ final class SystemNotificationDelivery: NotificationDelivery {
     static let shared = SystemNotificationDelivery()
     private init() {}
 
-    /// `UNUserNotificationCenter.current()` requires a bundle context (Info.plist
-    /// with CFBundleIdentifier).  SPM `swift build` executables have no bundle,
-    /// so we degrade gracefully instead of crashing with NSInternalInconsistencyException.
-    private var unbundled: Bool { Bundle.main.bundleIdentifier == nil }
+    /// `UNUserNotificationCenter.current()` requires a real *app* bundle. SPM `swift build`
+    /// executables have no bundle at all, and an `xctest` host has a bundle identifier but is
+    /// not an app — both raise NSInternalInconsistencyException, so we degrade gracefully.
+    private var unbundled: Bool {
+        Bundle.main.bundleIdentifier == nil || Bundle.main.bundleURL.pathExtension != "app"
+    }
 
     func authorizationStatus() async -> NotifAuthStatus {
         if unbundled { return .notRequested }

@@ -47,6 +47,7 @@ private struct WindowHeightSetter: NSViewRepresentable {
 struct MenuView: View {
     @ObservedObject var model: StatusModel
     var onOpenPanel: (StatusModel.WindowMode) -> Void = { _ in }
+    var onOpenStats: () -> Void = {}
     @Environment(\.colorScheme) private var scheme
     @State private var groupsH: CGFloat = 120
 
@@ -102,6 +103,7 @@ struct MenuView: View {
             Spacer(minLength: 8)
             HStack(spacing: 1) {
                 TBtn(icon: "arrow.clockwise", help: "Refresh") { model.refreshAndToast() }
+                TBtn(icon: "chart.bar", help: "Usage stats") { onOpenStats() }
                 TBtn(icon: "plus", help: "Add account") { openPanel(.add) }
                 TBtn(icon: "gearshape", help: "Settings") { openPanel(.settings) }
                 TBtn(icon: "power", help: "Quit") { NSApplication.shared.terminate(nil) }
