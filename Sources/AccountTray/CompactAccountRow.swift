@@ -154,8 +154,10 @@ struct CompactAccountRow: View {
         HStack(alignment: .center, spacing: 10) {
             switch vm.kind {
             case .windowed:
-                CompactMetric(label: "5h", remaining: vm.h5remaining ?? 1)
-                CompactMetric(label: "1w", remaining: vm.weekRemaining ?? 1)
+                CompactMetric(label: "5h", remaining: vm.h5remaining ?? 1,
+                              usedPct: vm.h5usedPct ?? 0)
+                CompactMetric(label: "1w", remaining: vm.weekRemaining ?? 1,
+                              usedPct: vm.weekUsedPct ?? 0)
                 Spacer(minLength: 4)
                 HStack(spacing: 3) {
                     Image(systemName: "clock")
@@ -179,7 +181,8 @@ struct CompactAccountRow: View {
                         .foregroundStyle(t.text2)
                 } else {
                     ForEach(vm.buckets.prefix(2)) { b in
-                        CompactMetric(label: shortModel(b.model), remaining: b.remaining ?? 1)
+                        CompactMetric(label: shortModel(b.model), remaining: b.remaining ?? 1,
+                                      usedPct: Tray.usedPct(remaining: b.remaining ?? 1))
                     }
                     Spacer(minLength: 0)
                 }
@@ -244,7 +247,7 @@ struct AccountDetail: View {
                     DetailLine(title: b.model,
                                reset: "Resets in \(b.reset)",
                                remaining: b.remaining ?? 1,
-                               usedPct: Int(((1 - (b.remaining ?? 1)) * 100).rounded()),
+                               usedPct: Tray.usedPct(remaining: b.remaining ?? 1),
                                note: nil)
                     Rectangle().fill(t.hair).frame(height: 0.5).padding(.horizontal, 14)
                 }

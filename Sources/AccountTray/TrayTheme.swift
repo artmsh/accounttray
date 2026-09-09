@@ -59,6 +59,9 @@ enum Tray {
         return t.green
     }
 
+    /// The "% used" the meters show, derived from a remaining fraction.
+    static func usedPct(remaining: Double) -> Int { Int(((1 - remaining) * 100).rounded()) }
+
     /// "2h 14m" / "58m" / "<1m" countdown to a reset instant.
     static func countdown(to date: Date?, now: Date = Date()) -> String {
         guard let date else { return "—" }
@@ -163,10 +166,12 @@ struct MeterBar: View {
     }
 }
 
-/// Compact "5h ▮ 78%" metric used on the account row.
+/// Compact "5h ▮ 78%" metric used on the account row. Reads the same way as the detail
+/// rows it collapses: the number and the bar are BOTH "used", the colour is by remaining.
 struct CompactMetric: View {
     let label: String
     let remaining: Double
+    let usedPct: Int
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         let col = Tray.status(remaining: remaining, scheme)
@@ -176,8 +181,8 @@ struct CompactMetric: View {
                 .foregroundStyle(t.text3)
                 .fontWeight(.semibold)
                 .frame(minWidth: 14, alignment: .leading)
-            MeterBar(fill: remaining, color: col, height: 5).frame(width: 30)
-            Text("\(Int((remaining * 100).rounded()))%")
+            MeterBar(fill: Double(usedPct) / 100, color: col, height: 5).frame(width: 30)
+            Text("\(usedPct)%")
                 .foregroundStyle(col)
                 .fontWeight(.bold)
                 .frame(minWidth: 28, alignment: .trailing)
