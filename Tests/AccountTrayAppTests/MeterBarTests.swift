@@ -104,4 +104,62 @@ final class MeterBarTests: XCTestCase {
                 .appendingPathComponent("extra-\(scheme == .dark ? "dark" : "light").png"))
         }
     }
+
+    /// The API-key row states, collapsed and expanded, in both appearances: metered spend, spend
+    /// against a key cap, a balance, and the "this key is not entitled to that reading" line —
+    /// which must read as the quietest thing in the popover, not as the amber failure row.
+    /// Off by default — set `METER_OUT` to a directory.
+    func testWriteAPIKeyRowSheetForVisualReview() throws {
+        guard let dir = ProcessInfo.processInfo.environment["METER_OUT"] else {
+            throw XCTSkip("set METER_OUT=<dir> to render the API-key row sheet")
+        }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        func spend(_ used: Double, _ limit: Double?, _ label: String) -> ExtraUsage {
+            ExtraUsage(isEnabled: true, usedCredits: used, monthlyLimit: limit,
+                       currency: "USD", label: label)
+        }
+        let cases: [(String, ProviderID, UsageReport)] = [
+            ("anthropic-plain-key", .anthropicAPI,
+             UsageReport(unavailable: [UsageUnavailable(.usage, .requiresAdminKey)])),
+            ("anthropic-admin-key", .anthropicAPI,
+             UsageReport(extra: spend(20, nil, "Spend · month"))),
+            ("openai-admin-key", .openaiAPI,
+             UsageReport(extra: spend(12.4, 100, "Spend · month"))),
+            ("openrouter-inference-key", .openrouter,
+             UsageReport(extra: spend(12.5, 50, "Spend · month"),
+                         unavailable: [UsageUnavailable(.balance, .requiresManagementKey)])),
+            ("openrouter-management-key", .openrouter,
+             UsageReport(plan: "management key",
+                         balance: [BalanceLine(currency: "USD", total: 59.25, granted: 0, toppedUp: 100.5)])),
+            ("vercel-ai-gateway", .vercelAIGateway,
+             UsageReport(extra: spend(4.5, nil, "Spend · total"),
+                         balance: [BalanceLine(currency: "USD", total: 95.5, granted: 0, toppedUp: 0)])),
+        ]
+        for scheme in [ColorScheme.dark, .light] {
+            let sheet = VStack(alignment: .leading, spacing: 8) {
+                ForEach(cases, id: \.0) { name, provider, report in
+                    Text(name).font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Tokens(scheme).text2)
+                    let account = Account(provider: provider, email: "work")
+                    CompactAccountRow(
+                        account: account,
+                        vm: RowVM(account: account, result: .success(report)),
+                        isActive: false, canSwitch: false, isLast: true, expanded: true)
+                        .frame(width: Tray.popWidth)
+                }
+            }
+            .padding(12)
+            .background(scheme == .dark ? Color(hex: 0x1C1C1E) : Color(hex: 0xF2F2F4))
+            .environment(\.colorScheme, scheme)
+
+            let renderer = ImageRenderer(content: sheet)
+            renderer.scale = 3
+            let img = try XCTUnwrap(renderer.nsImage)
+            let tiff = try XCTUnwrap(img.tiffRepresentation)
+            let rep = try XCTUnwrap(NSBitmapImageRep(data: tiff))
+            let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+            try png.write(to: URL(fileURLWithPath: dir)
+                .appendingPathComponent("apikey-rows-\(scheme == .dark ? "dark" : "light").png"))
+        }
+    }
 }

@@ -79,4 +79,105 @@ enum Fixtures {
     {"is_available":true,"balance_infos":[
       {"currency":"USD","total_balance":"110.00","granted_balance":"10.00","topped_up_balance":"100.00"}]}
     """#
+
+    // ── API-key providers ────────────────────────────────────────────────────
+    // Every body below is transcribed from the provider's own published response shape.
+
+    // Anthropic GET /v1/organizations/cost_report — `amount` is a decimal STRING in the
+    // currency's LOWEST unit: the docs state "123.45" in "USD" represents $1.23.
+    static let anthropicCostReport = #"""
+    {"data":[
+      {"starting_at":"2026-09-01T00:00:00Z","ending_at":"2026-09-02T00:00:00Z","results":[
+        {"amount":"123.78912","context_window":"0-200k","cost_type":"tokens","currency":"USD",
+         "description":"Claude Opus 5 Usage - Input Tokens","inference_geo":"global",
+         "model":"claude-opus-5","service_tier":"standard","token_type":"uncached_input_tokens",
+         "workspace_id":"wrkspc_01"},
+        {"amount":"876.21088","context_window":"0-200k","cost_type":"tokens","currency":"USD",
+         "description":"Claude Opus 5 Usage - Output Tokens","inference_geo":"global",
+         "model":"claude-opus-5","service_tier":"standard","token_type":"output_tokens",
+         "workspace_id":"wrkspc_01"}]},
+      {"starting_at":"2026-09-02T00:00:00Z","ending_at":"2026-09-03T00:00:00Z","results":[
+        {"amount":"1000.00","cost_type":"web_search","currency":"USD",
+         "description":"Web Search","model":null,"service_tier":"standard","workspace_id":"wrkspc_01"}]}],
+     "has_more":false,"next_page":null}
+    """#
+
+    // Anthropic GET /v1/models?limit=1
+    static let anthropicModels = #"""
+    {"data":[{"id":"claude-opus-5","created_at":"2026-07-24T00:00:00Z","display_name":"Claude Opus 5",
+              "max_input_tokens":0,"max_tokens":0,"type":"model"}],
+     "first_id":"claude-opus-5","has_more":true,"last_id":"claude-opus-5"}
+    """#
+
+    // Anthropic Admin-API refusal for a workspace-scoped key.
+    static let anthropicAdminRefused = #"""
+    {"type":"error","error":{"type":"permission_error","message":"This API key is scoped to a workspace"}}
+    """#
+
+    // OpenAI GET /v1/organization/costs — amount.value is in DOLLARS, currency lowercase.
+    static let openaiCosts = #"""
+    {"object":"page","data":[
+      {"object":"bucket","start_time":1730419200,"end_time":1730505600,"results":[
+        {"object":"organization.costs.result","amount":{"value":0.06,"currency":"usd"},
+         "line_item":null,"project_id":null,"api_key_id":null,"quantity":null,"quantity_unit":null}]},
+      {"object":"bucket","start_time":1730505600,"end_time":1730592000,"results":[
+        {"object":"organization.costs.result","amount":{"value":12.34,"currency":"usd"},
+         "line_item":null,"project_id":null,"api_key_id":null,"quantity":null,"quantity_unit":null}]}],
+     "has_more":false,"next_page":null}
+    """#
+
+    // OpenAI GET /v1/organization/spend_limit — threshold_amount is an integer in CENTS.
+    static let openaiSpendLimit = #"""
+    {"object":"organization.spend_limit","threshold_amount":10000,"currency":"USD",
+     "interval":"month","enforcement":{"status":"enforcing"}}
+    """#
+
+    static let openaiSpendLimitNotEnforcing = #"""
+    {"object":"organization.spend_limit","threshold_amount":10000,"currency":"USD",
+     "interval":"month","enforcement":{"status":"not_enforcing"}}
+    """#
+
+    static let openaiModels = #"""
+    {"object":"list","data":[{"id":"gpt-5","object":"model","created":1730419200,"owned_by":"openai"}]}
+    """#
+
+    // OpenRouter GET /api/v1/key — an ordinary inference key with a monthly cap.
+    static let openrouterKey = #"""
+    {"data":{"label":"work key","limit":50,"limit_reset":"monthly","limit_remaining":37.5,
+             "include_byok_in_limit":false,"usage":41.25,"usage_daily":1.5,"usage_weekly":7.25,
+             "usage_monthly":12.5,"byok_usage":0,"byok_usage_daily":0,"byok_usage_weekly":0,
+             "byok_usage_monthly":0,"is_free_tier":false,"is_management_key":false,
+             "expires_at":null,"creator_user_id":"user_01"}}
+    """#
+
+    // OpenRouter GET /api/v1/key — an uncapped free-tier key that has spent nothing.
+    static let openrouterKeyUncapped = #"""
+    {"data":{"label":"scratch","limit":null,"limit_reset":null,"limit_remaining":null,
+             "include_byok_in_limit":false,"usage":0,"usage_daily":0,"usage_weekly":0,
+             "usage_monthly":0,"byok_usage":0,"is_free_tier":true,"is_management_key":false,
+             "expires_at":null,"creator_user_id":"user_01"}}
+    """#
+
+    // OpenRouter GET /api/v1/key — a management (provisioning) key.
+    static let openrouterManagementKey = #"""
+    {"data":{"label":"provisioning","limit":null,"limit_reset":null,"limit_remaining":null,
+             "include_byok_in_limit":false,"usage":0,"usage_daily":0,"usage_weekly":0,
+             "usage_monthly":0,"byok_usage":0,"is_free_tier":false,"is_management_key":true,
+             "expires_at":null,"creator_user_id":"user_01"}}
+    """#
+
+    // OpenRouter GET /api/v1/credits — management key only.
+    static let openrouterCredits = #"""
+    {"data":{"total_credits":100.5,"total_usage":41.25}}
+    """#
+
+    // OpenRouter refusing a management endpoint to an inference key.
+    static let openrouterManagementRequired = #"""
+    {"error":{"code":403,"message":"Only management keys can perform this operation"}}
+    """#
+
+    // Vercel AI Gateway GET /v1/credits — both values are USD STRINGS.
+    static let vercelCredits = #"""
+    {"balance":"95.50","total_used":"4.50"}
+    """#
 }

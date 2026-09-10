@@ -653,6 +653,30 @@ billing cap, not a quota window. When the provider reports no `monthly_limit` th
 the spend alone, and a zero spend with no ceiling shows nothing. The footer's actions are
 `.fixedSize()`, so the longer line squeezes the spacer rather than wrapping "Manage plan".
 
+### The spend line (API keys)
+
+An API key's metered spend is *not* the footer's overage line. It gets a row of its own, directly
+under the credit balance and in the same shape — label left at 11.5 pt semibold, figure right at
+13 pt monospaced — reading "Spend · month **$12.40** / $100.00" or "Spend · total **$4.50**", the
+caption coming from the provider (`ExtraUsage.label`) and the ceiling trailing in `Tokens.text2`.
+Two reasons it is not in the footer: with a ceiling the line is too long to sit beside "Manage plan"
+at 362 pt and pushes the figure onto a second line, and the amber has to go. Amber is the *overage*
+colour and only that — money spent through an API key is the point of the key, not a state worth
+alarming about, and a row that cries wolf at ordinary spend teaches the eye to ignore the one row
+that means it. So the figure is bold in `Tokens.text`, `Tokens.green` stays the balance's, and the
+warning glyph is suppressed. Collapsed, the same reading appears as the row's single monospaced
+line, in the shape DeepSeek's "credits … · pay-as-you-go" line already established.
+
+### The unavailable line
+
+A credential that is valid but not *entitled* to a reading — an ordinary Anthropic or OpenAI key,
+which cannot see spend; an OpenRouter inference key, which cannot see the balance — prints one quiet
+sentence in `Tokens.text2` where the meters would be ("Usage needs an admin API key"), and repeats it
+in the expanded panel under a `key` glyph in `Tokens.text3`. Deliberately the least conspicuous line
+in the row: nothing is broken, nothing will change until the user swaps the key, and it must not be
+mistaken for the amber `.failed` row ("unavailable — re-login"), which asks for action of a kind this
+one does not.
+
 ### Reviewing it
 
 `METER_OUT=<dir> swift test --filter MeterBarTests` writes both the meter sheet and the detail

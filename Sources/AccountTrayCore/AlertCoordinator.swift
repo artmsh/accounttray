@@ -67,6 +67,18 @@ public final class AlertCoordinator: Sendable {
                     kind: .balance(bl.total)
                 )
             }
+        case .anthropicAPI, .openaiAPI, .openrouter, .vercelAIGateway:
+            // Deliberately silent. These would otherwise fall into DeepSeek's balance-hits-zero
+            // policy, where it does not hold: a $0 OpenRouter or Vercel balance is not an outage
+            // (BYOK and free models keep working; a Vercel team falls through to its billing
+            // method), so a brand-new or deliberately-empty account would fire a *critical* on its
+            // first refresh and, since a permanent zero never recovers, never clear.
+            //
+            // Their real ceilings — OpenAI's enforced `spend_limit`, OpenRouter's per-key cap —
+            // are hard billing caps, not quota windows that reset, so reusing the 70/90 window
+            // ladder on them would be the wrong alarm at the wrong thresholds. Alerting on those
+            // is deferred until they get thresholds of their own.
+            return []
         }
     }
 
@@ -124,6 +136,8 @@ public final class AlertCoordinator: Sendable {
             return "\(events.count) model quotas at \(Int((worst * 100).rounded()))% remaining or less"
         case .deepseek:
             return sorted.joined(separator: ", ")
+        case .anthropicAPI, .openaiAPI, .openrouter, .vercelAIGateway:
+            return sorted.joined(separator: ", ")   // unreachable: `normalize` emits no metrics
         }
     }
 
@@ -143,6 +157,8 @@ public final class AlertCoordinator: Sendable {
         case .deepseek:
             if events.count == 1 { return "\(sorted[0]) balance depleted" }
             return sorted.joined(separator: ", ") + " — balance depleted"
+        case .anthropicAPI, .openaiAPI, .openrouter, .vercelAIGateway:
+            return sorted.joined(separator: ", ")   // unreachable: `normalize` emits no metrics
         }
     }
 
@@ -158,6 +174,8 @@ public final class AlertCoordinator: Sendable {
         case .deepseek:
             if events.count == 1 { return "\(sorted[0]) balance restored" }
             return sorted.joined(separator: ", ") + " — balance restored"
+        case .anthropicAPI, .openaiAPI, .openrouter, .vercelAIGateway:
+            return sorted.joined(separator: ", ")   // unreachable: `normalize` emits no metrics
         }
     }
 
@@ -193,6 +211,10 @@ public final class AlertCoordinator: Sendable {
         case .codex:    return "Codex"
         case .gemini:   return "Gemini CLI"
         case .deepseek: return "DeepSeek"
+        case .anthropicAPI: return "Anthropic API"
+        case .openaiAPI: return "OpenAI API"
+        case .openrouter: return "OpenRouter"
+        case .vercelAIGateway: return "Vercel AI Gateway"
         }
     }
 

@@ -74,7 +74,7 @@ public struct ActiveDetector: Sendable {
             guard let data = try? Data(contentsOf: codexAuthURL),
                   let cred = try? CodexAuthFile.parse(data) else { return nil }
             return pooled.first { $0.id == cred.accountId }?.email
-        case .gemini, .deepseek:
+        case .gemini, .deepseek, .anthropicAPI, .openaiAPI, .openrouter, .vercelAIGateway:
             return nil // not switchable; no active marker
         }
     }

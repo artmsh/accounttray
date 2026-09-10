@@ -4,8 +4,9 @@ import AccountTrayCore
 
 // Orchestrates the add-account flow shown in the real Window (the OAuth browser handoff would
 // dismiss a menu-bar popover). Uses the design's AddAccountPanel + OAuthWaitingPanel, plus two
-// small provider-specific steps the prototype didn't cover: DeepSeek (API key, no browser) and
-// Claude (manual paste-code). Codex / Gemini use the loopback "waiting for browser" panel.
+// small provider-specific steps the prototype didn't cover: an API-key step (DeepSeek, Anthropic
+// API, OpenAI API, OpenRouter, Vercel AI Gateway — no browser) and Claude (manual paste-code).
+// Codex / Gemini use the loopback "waiting for browser" panel.
 
 struct AddAccountFlow: View {
     @ObservedObject var model: StatusModel
@@ -26,7 +27,7 @@ struct AddAccountFlow: View {
 
     private let login = LoginController()
 
-    enum Step: Equatable { case pick, deepseekKey, claudePaste, waiting }
+    enum Step: Equatable { case pick, apiKey, claudePaste, waiting }
 
     var body: some View {
         Group {
@@ -34,8 +35,8 @@ struct AddAccountFlow: View {
             case .pick:
                 AddAccountPanel(onBack: { model.windowMode = .settings },
                                 onContinue: handleContinue)
-            case .deepseekKey:
-                deepseekKeyPanel
+            case .apiKey:
+                apiKeyPanel
             case .claudePaste:
                 claudePastePanel
             case .waiting:
@@ -52,8 +53,8 @@ struct AddAccountFlow: View {
         cancelLoopback()
         prov = p; email = e; errorText = nil
         switch p {
-        case .deepseek:
-            step = .deepseekKey
+        case .deepseek, .anthropicAPI, .openaiAPI, .openrouter, .vercelAIGateway:
+            step = .apiKey
         case .claude:
             NSWorkspace.shared.open(login.claudeAuthorizeURL(verifier: verifier, state: state))
             step = .claudePaste
@@ -88,13 +89,44 @@ struct AddAccountFlow: View {
         }
     }
 
-    private func finishDeepSeek() {
-        do {
-            try login.loginDeepSeek(email: email, apiKey: apiKey)
-            finish(provider: .deepseek, email: email)
-        } catch {
-            errorText = "\(error)"
-            model.flash("Could not save key", icon: "xmark", color: .red)
+    /// DeepSeek stores the key as it always has — its provider has no validation endpoint wired
+    /// up, and changing that flow was not part of adding these four. Every other API-key provider
+    /// validates first, so `busy` covers a real round-trip.
+    private func saveKey() {
+        let p = prov, e = email, key = apiKey
+        errorText = nil
+        if p == .deepseek {
+            do {
+                try login.loginDeepSeek(email: e, apiKey: key)
+                finish(provider: p, email: e)
+            } catch {
+                errorText = "\(error)"
+                model.flash("Could not save key", icon: "xmark", color: .red)
+            }
+            return
+        }
+        busy = true
+        Task {
+            do {
+                try await login.loginAPIKey(provider: p, email: e, apiKey: key)
+                busy = false
+                finish(provider: p, email: e)
+            } catch {
+                busy = false
+                errorText = keyError(error, provider: p)
+                model.flash("Could not save key", icon: "xmark", color: .red)
+            }
+        }
+    }
+
+    /// A rejected key is the user's to fix; anything else is not, and saying "invalid key" about a
+    /// rate limit or an outage would send them hunting for a typo that isn't there.
+    private func keyError(_ error: Error, provider p: ProviderID) -> String {
+        let name = ProviderInfo.of(p).name
+        switch error {
+        case APIKeyError.invalidKey: return "\(name) rejected that key"
+        case APIKeyError.http(let code): return "Could not reach \(name) (HTTP \(code))"
+        default: return "Could not verify the key: \(error)"
         }
     }
 
@@ -137,16 +169,17 @@ struct AddAccountFlow: View {
     }
     private func loopbackPort(_ p: ProviderID) -> Int { p == .codex ? 1455 : 8126 }
 
-    // MARK: DeepSeek key step
+    // MARK: API-key step (DeepSeek, Anthropic API, OpenAI API, OpenRouter, Vercel AI Gateway)
 
-    private var deepseekKeyPanel: some View {
+    private var apiKeyPanel: some View {
         let t = Tokens(scheme)
+        let name = ProviderInfo.of(prov).name
         return VStack(spacing: 0) {
-            FlowHeader(title: "DeepSeek API key", onBack: back)
+            FlowHeader(title: "\(name) API key", onBack: back)
             Rectangle().fill(t.hair).frame(height: 0.5)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
-                    ProviderChip(provider: .deepseek, size: 22)
+                    ProviderChip(provider: prov, size: 22)
                     Text(email).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(t.text2)
                     Spacer(minLength: 0)
                 }
@@ -154,21 +187,51 @@ struct AddAccountFlow: View {
 
                 FieldLabel("API KEY")
                 FieldBox {
-                    SecureField("sk-…", text: $apiKey)
+                    SecureField(Self.keyPlaceholder(prov), text: $apiKey)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12.5, design: .monospaced))
                         .foregroundStyle(t.text)
                         .accessibilityIdentifier("apiKeyField")
                 }
-                if let errorText { ErrorLine(errorText) }
-                Button(action: finishDeepSeek) {
-                    Text("Save").frame(maxWidth: .infinity)
+                if let hint = Self.keyHint(prov) {
+                    Text(hint)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(t.text3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.init(top: 8, leading: 14, bottom: 0, trailing: 14))
                 }
-                .buttonStyle(PrimaryFlowButton(enabled: !apiKey.isEmpty))
-                .disabled(apiKey.isEmpty)
+                if let errorText { ErrorLine(errorText) }
+                Button(action: saveKey) {
+                    if busy { ProgressView().controlSize(.small) }
+                    else { Text("Save").frame(maxWidth: .infinity) }
+                }
+                .buttonStyle(PrimaryFlowButton(enabled: !apiKey.isEmpty && !busy))
+                .disabled(apiKey.isEmpty || busy)
                 .accessibilityIdentifier("saveButton")
                 .padding(.init(top: 10, leading: 14, bottom: 15, trailing: 14))
             }
+        }
+    }
+
+    /// Only prefixes that are actually documented. Vercel's key format is not published, so the
+    /// field asks for a key rather than showing a shape that may be wrong.
+    private static func keyPlaceholder(_ p: ProviderID) -> String {
+        switch p {
+        case .openrouter: return "sk-or-v1-…"
+        case .vercelAIGateway: return "AI Gateway API key"
+        default: return "sk-…"
+        }
+    }
+
+    /// What the key can read, said before the user pastes one — for the two providers where a
+    /// plain key reads less than people expect.
+    private static func keyHint(_ p: ProviderID) -> String? {
+        switch p {
+        case .anthropicAPI, .openaiAPI:
+            return "Spend is readable only with an admin key. An ordinary key still connects — the row says it cannot report usage."
+        case .openrouter:
+            return "An inference key reports spend; the account balance needs a management key."
+        default: return nil
         }
     }
 
