@@ -101,11 +101,14 @@ jobs:
             exit 0
           fi
 
+          # Presence check only — the token itself is NOT exported. Putting it in
+          # $GITHUB_ENV here would hand a repository-write credential to every
+          # later step, including `swift test` and everything the build compiles
+          # and runs. The publish step resolves it again from its own step-level
+          # `env:`, which is the last step that needs it and the only one that gets it.
           TOKEN="${RELEASE_TOKEN:-}"
           [ -n "$TOKEN" ] || TOKEN="${FALLBACK_TOKEN:-}"
           : "${TOKEN:?no RELEASE_TOKEN secret and no run token — cannot publish}"
-          echo "::add-mask::$TOKEN"
-          echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
           echo "go=true" >> "$GITHUB_OUTPUT"
 
       # A snapshot is only published from a *green* commit, so the suite runs
@@ -180,8 +183,20 @@ jobs:
 
       - name: Publish the rolling snapshot
         if: steps.check.outputs.go == 'true'
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          FALLBACK_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # Resolved here rather than carried in $GITHUB_ENV from the guard step:
+          # this is the only step that talks to the API, so it is the only step
+          # that sees the credential. (A step-level `env:` is fine on this
+          # instance — it is a *job*-level `env:` holding `${{ github.* }}` that
+          # kills the job. ci.yml uses the same step-level form for its secrets.)
+          TOKEN="${RELEASE_TOKEN:-}"
+          [ -n "$TOKEN" ] || TOKEN="${FALLBACK_TOKEN:-}"
+          : "${TOKEN:?no RELEASE_TOKEN secret and no run token — cannot publish}"
+          echo "::add-mask::$TOKEN"
           AUTH="Authorization: token $TOKEN"
 
           # The rolling tag is a literal and is never derived from a ref, an
