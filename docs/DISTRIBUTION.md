@@ -102,10 +102,28 @@ Notes on the channel:
   the release, deleting the git tag, then re-creating both (Forgejo's releases API
   never deletes a tag, and creating a release over an existing tag silently leaves
   the ref on the old commit). The URLs above 404 from the release delete until the
-  last upload — on the happy path, roughly the length of two uploads. If the
-  re-create or any upload fails *after* the deletes, the channel is left **empty**
-  rather than stale: every URL above 404s until the next green push to `main`
-  republishes it. Re-run the workflow, or push again, to restore it.
+  last upload — on the happy path, roughly the length of three uploads. Nothing is
+  restored on failure: the job has no cleanup step, so where a run dies is what
+  decides which of three states the channel is left in.
+  - **Stale.** The release delete is the first destructive call; if it fails, the
+    step exits before anything has been removed and the channel keeps serving the
+    *previous* build. That is the protected-tag case below.
+  - **Empty.** A failure at the tag delete, at the re-create, or on the *first*
+    upload leaves the release with no assets at all: all three URLs 404.
+  - **Partial.** The uploads run in a fixed order — `.zip`, `.dmg`, `snapshot.json`
+    — and the step exits on the first non-2xx, so a failure on the second or third
+    leaves the assets already uploaded **live, and serving the new build**, while
+    the rest 404. That is why `snapshot.json` goes last: a missing or older sidecar
+    beside a present `.zip` is the reliable signal that the run did not finish, and
+    a consumer that resolves the channel through the sidecar should treat "no
+    `snapshot.json`" as "do not trust this channel right now" rather than as an
+    empty channel.
+
+  Whichever it is, the fix is the same, and it works: re-run the workflow (Forgejo's
+  per-run re-run replays the same `GITHUB_SHA`) or push again. The
+  delete-then-re-create sequence is idempotent, and the upload loop deletes an
+  existing asset of the same name before posting, so a partial state is overwritten
+  rather than duplicated.
 - **`snapshot` must stay out of every protected-tag rule**, or the delete steps
   return 422 and the channel stalls on the last published build.
 - **Tokens.** The job prefers a `RELEASE_TOKEN` secret and falls back to the run
