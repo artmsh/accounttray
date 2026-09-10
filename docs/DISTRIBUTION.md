@@ -57,3 +57,16 @@ xcrun notarytool store-credentials accounttray-notary \
   --apple-id you@example.com --team-id CD4BU2L2WX --password <app-specific-password>
 ./packaging/notarize.sh
 ```
+
+## Nix channel
+
+`flake.nix` publishes the *already built* release bundle to Nix users; it does not compile the app
+(nixpkgs' Swift is 5.10.1, this package needs 6.x plus Apple's SDK). `packages.default` is pinned to
+the newest `v<VERSION>` release via `nix/pin.json`, and `packages.accounttray-snapshot` tracks the
+rolling `snapshot` pre-release via `nix/snapshot.json` (refreshed with `nix run .#update-snapshot`,
+never by hand).
+
+Worth knowing while Developer ID signing is shelved: `/nix/store` files carry no
+`com.apple.quarantine` xattr, so a Nix install of the ad-hoc-signed app launches without the
+"unidentified developer" wall a browser download hits. Full details, including why the derivation
+must prune AppleDouble files and set `dontFixup`, are in [`NIX.md`](NIX.md).

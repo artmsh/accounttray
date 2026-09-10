@@ -20,3 +20,7 @@ DerivedData/
 
 .agents/
 skills-lock.json
+
+# nix build output
+/result
+/result-*

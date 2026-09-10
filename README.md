@@ -58,6 +58,18 @@ move `AccountTray.app` to `/Applications`, and launch it — it lives in the men
 > Moving the credential pool to a vault ([`docs/VAULT.md`](docs/VAULT.md)) removes those prompts
 > without a signing identity.
 
+Or install the same prebuilt app with **Nix** (Apple Silicon only — the release binary is
+arm64, and nixpkgs 26.11 has dropped `x86_64-darwin`):
+
+```sh
+nix profile install git+https://github.com/artmsh/accounttray
+```
+
+Nix installs skip the Gatekeeper prompt — `/nix/store` files carry no quarantine flag. See
+[`docs/NIX.md`](docs/NIX.md) for flake-input usage, the rolling-snapshot channel, and how to
+refresh the pinned release hash. The flake **installs a release build; it does not compile
+AccountTray from source** (nixpkgs' Swift is 5.10.1 and cannot handle this package).
+
 Or build from source:
 
 ```sh
@@ -124,6 +136,9 @@ docs/CI-only commits (which leave `VERSION` untouched) don't release. The releas
 tag, and publishes `v<VERSION>` through the Forgejo releases API. Minor changes ride along into
 the next bump.
 
+The Nix flake pins `packages.default` to the newest `v<VERSION>` release (`nix/pin.json`); bumping
+`VERSION` therefore means repinning it — see [`docs/NIX.md`](docs/NIX.md).
+
 ## Development
 
 ```sh
@@ -131,6 +146,9 @@ swift build           # build
 swift test            # 124 unit tests (Core + app logic)
 ./packaging/bundle.sh # build + version-stamp + sign AccountTray.app (ad-hoc by default)
 ./packaging/notarize.sh # notarize + staple a Developer-ID-signed AccountTray.app (see docs/DISTRIBUTION.md)
+
+nix develop           # release/packaging tooling (jq, curl, shellcheck, xcodegen) — no Swift:
+                      # the Swift toolchain is your Xcode, see docs/NIX.md
 
 # UI end-to-end test (needs an interactive automation session — local only, not in CI):
 xcodegen generate
