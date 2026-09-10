@@ -138,8 +138,23 @@ struct ProviderInfo {
             fill: AnyShapeStyle(LinearGradient(colors: [Color(hex: 0x4385F4), Color(hex: 0x9B6FD0)],
                                                startPoint: .topLeading, endPoint: .bottomTrailing)))
         case .deepseek: return .init(name: "DeepSeek",    mark: "D", fill: AnyShapeStyle(Color(hex: 0x4D6BFE)))
+        // The API-key accounts of vendors that already have a subscription chip here carry that
+        // vendor's fill unchanged — one brand, one hex — and are told apart by their mark and name.
+        case .anthropicAPI: return .init(name: "Anthropic API", mark: "A", fill: AnyShapeStyle(Color(hex: 0xD97757)))
+        case .openaiAPI:    return .init(name: "OpenAI API",    mark: "O", fill: AnyShapeStyle(Color(hex: 0x0E8F73)))
+        case .openrouter:   return .init(name: "OpenRouter",    mark: "R", fill: AnyShapeStyle(Color(hex: 0x6467F2)))
+        case .vercelAIGateway: return .init(name: "Vercel AI Gateway", mark: "V", fill: AnyShapeStyle(Color(hex: 0x111111)))
         }
     }
+
+    /// The order providers appear in, everywhere they are listed: the popover's groups and the
+    /// add-account picker. One array rather than two literals per screen, because a provider left
+    /// out of one of them is an account that saves fine and is then invisible — subscriptions
+    /// first, then the API-key accounts.
+    static let displayOrder: [ProviderID] = [
+        .claude, .codex, .gemini, .deepseek,
+        .anthropicAPI, .openaiAPI, .openrouter, .vercelAIGateway,
+    ]
 }
 
 // MARK: - Primitives
@@ -262,7 +277,16 @@ struct GaugeGlyph: View {
 // MARK: - Row view-model (maps the real UsageReport → display fields)
 
 struct RowVM {
-    enum Kind { case loading, failed, windowed, buckets, balance }
+    enum Kind {
+        case loading, failed, windowed, buckets, balance
+        /// Metered API spend and nothing else to meter it against (Anthropic / OpenAI admin keys,
+        /// OpenRouter inference keys). Same one-line shape as `.balance`.
+        case spend
+        /// A valid credential that is not entitled to read what this row would show — an ordinary
+        /// Anthropic or OpenAI key, an OpenRouter key that is not a management key. It is an
+        /// account in good standing, so it must not read as `.failed`.
+        case unavailable
+    }
     struct BucketVM: Identifiable { let id = UUID(); let model: String; let remaining: Double?; let reset: String }
     struct StaticLimitVM: Identifiable { let id = UUID(); let model: String; let text: String }
 
@@ -284,9 +308,13 @@ struct RowVM {
     // gemini optional static RPM/RPD/TPM/TPD ceilings (gcpProject-gated)
     let staticLimits: [StaticLimitVM]
     // money
-    let extra: String?         // "$3.20" overage spent this month
+    let extra: String?         // "$3.20" spent
     let extraLimit: String?    // "$50.00" monthly ceiling, when the provider reports one
-    let extraSpending: Bool    // something has actually been spent this month
+    let extraSpending: Bool    // overage money has actually been spent — the alarm state
+    let extraLabel: String     // "Extra" (Claude's overage) / "Spend · month" / "Spend · total"
+    let extraIsOverage: Bool   // spend past a subscription, vs. ordinary metered API spend
+    /// Sections this credential cannot read, one quiet sentence each.
+    let notes: [String]
     let credits: String?       // "$12.40" balance
     let renews: String?        // next billing date
 
@@ -297,13 +325,15 @@ struct RowVM {
             h5remaining = nil; h5reset = nil; h5usedPct = nil; h5elapsed = nil
             weekRemaining = nil; weekReset = nil; weekUsedPct = nil; weekElapsed = nil
             buckets = []; staticLimits = []; extra = nil; extraLimit = nil
-            extraSpending = false; credits = nil; renews = nil
+            extraSpending = false; extraLabel = "Extra"; extraIsOverage = true; notes = []
+            credits = nil; renews = nil
         case .failure:
             kind = .failed; plan = nil
             h5remaining = nil; h5reset = nil; h5usedPct = nil; h5elapsed = nil
             weekRemaining = nil; weekReset = nil; weekUsedPct = nil; weekElapsed = nil
             buckets = []; staticLimits = []; extra = nil; extraLimit = nil
-            extraSpending = false; credits = nil; renews = nil
+            extraSpending = false; extraLabel = "Extra"; extraIsOverage = true; notes = []
+            credits = nil; renews = nil
         case .success(let r):
             plan = r.plan
             // windows: pick a 5-hour-ish and a weekly-ish, else by order.
@@ -322,13 +352,23 @@ struct RowVM {
             // spent yet still has a limit worth showing, so the figure is gated on `isEnabled`
             // rather than on the spend. Only when the provider reports no ceiling does the row
             // fall back to spend alone — and then a zero spend has nothing to say.
+            notes = r.unavailable.map { $0.message }
+            extraLabel = r.extra?.label ?? "Extra"
+            extraIsOverage = r.extra?.isOverage ?? true
             if let e = r.extra, e.isEnabled {
                 let used = e.usedCredits ?? 0
-                extraSpending = used > 0
+                // The alarm is for *overage* — money spent past a subscription. Metered API spend
+                // is what an API key is for, so it reports the same figure without the warning.
+                extraSpending = e.isOverage && used > 0
                 if let limit = e.monthlyLimit {
                     extra = Tray.money(used, e.currency)
                     extraLimit = Tray.money(limit, e.currency)
-                } else if used > 0 {
+                } else if used > 0 || (!e.isOverage && r.balance.isEmpty) {
+                    // "Nothing spent, nothing to say" is an *overage* rule: an untouched extra-usage
+                    // ceiling is not news, and neither is a zero beside a balance. But when metered
+                    // spend is the only money the row has, "$0.00 this month" is the whole reading —
+                    // suppressing it drops the row into the balance branch below, which then claims
+                    // a credit balance the Anthropic and OpenAI platform APIs do not have at all.
                     extra = Tray.money(used, e.currency); extraLimit = nil
                 } else {
                     extra = nil; extraLimit = nil
@@ -372,7 +412,15 @@ struct RowVM {
                     StaticLimitVM(model: $0.model, text: Self.staticLimitText($0))
                 }
             } else {
-                kind = .balance
+                // Money, in falling order of what the row can actually say. A key that has spent
+                // nothing yet and carries a reason leads with the reason — "Balance needs a
+                // management key" is the news on an OpenRouter key's first day, not "$0.00".
+                let spent = (r.extra?.usedCredits ?? 0) > 0
+                if !r.balance.isEmpty { kind = .balance }
+                else if !notes.isEmpty && !spent { kind = .unavailable }
+                else if extra != nil { kind = .spend }
+                else if !notes.isEmpty { kind = .unavailable }
+                else { kind = .balance }
                 h5remaining = nil; h5reset = nil; h5usedPct = nil; h5elapsed = nil
                 weekRemaining = nil; weekReset = nil; weekUsedPct = nil; weekElapsed = nil
                 buckets = []; staticLimits = []

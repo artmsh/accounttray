@@ -2,12 +2,22 @@ import Foundation
 
 public enum ProviderID: String, Codable, Sendable, CaseIterable {
     case claude, codex, gemini, deepseek
+    // Raw values are persisted (Account.poolKey, config.json, alert state), so they are chosen to
+    // stay true forever. The API-key accounts below are *platform* accounts of vendors that already
+    // have a subscription case here — `claude` is Claude Code's OAuth login, `codex` is ChatGPT's —
+    // so a bare "anthropic"/"openai" would read as the same thing as those and could never be
+    // disambiguated later. The `-api` suffix says which of a vendor's two account kinds it is.
+    case anthropicAPI = "anthropic-api"
+    case openaiAPI = "openai-api"
+    case openrouter
+    case vercelAIGateway = "vercel-ai-gateway"
 }
 
 public enum QuotaModel: Sendable, Equatable {
     case windowed       // Claude, Codex (5h / 7d)
     case rollingBuckets // Gemini (per-model)
-    case balance        // DeepSeek (money)
+    case balance        // DeepSeek, Vercel AI Gateway (money left)
+    case spend          // Anthropic/OpenAI/OpenRouter API keys (money already spent; no balance API)
 }
 
 public struct Account: Codable, Sendable, Hashable {
@@ -73,6 +83,11 @@ public enum Credential: Sendable, Equatable {
     case codex(CodexCred)
     case gemini(GeminiCred)
     case deepseek(apiKey: String)
+    /// A bare provider API key. Deliberately provider-agnostic: the four API-key providers store
+    /// nothing but the key, so one case (and one pool tag) serves all of them. `.deepseek` keeps
+    /// its own case — its items are already written under the `deepseek` tag, and re-tagging stored
+    /// credentials would buy nothing but a migration.
+    case apiKey(String)
 }
 
 // MARK: - Usage report (one contract for all providers)
@@ -102,10 +117,18 @@ public struct ExtraUsage: Sendable, Equatable {
     public let usedCredits: Double?
     public let monthlyLimit: Double?
     public let currency: String?
-    public init(isEnabled: Bool, usedCredits: Double?, monthlyLimit: Double?, currency: String?) {
+    /// Caption for the spend line, and with it the line's *meaning*. `nil` is Claude's plan
+    /// overage — money spent past a subscription, which is an alarm state the moment it is
+    /// non-zero. A provider that reports ordinary metered API spend passes its own caption
+    /// ("Spend · month"), and that is not an alarm: it is what an API key is for.
+    public let label: String?
+    public init(isEnabled: Bool, usedCredits: Double?, monthlyLimit: Double?, currency: String?,
+                label: String? = nil) {
         self.isEnabled = isEnabled; self.usedCredits = usedCredits
-        self.monthlyLimit = monthlyLimit; self.currency = currency
+        self.monthlyLimit = monthlyLimit; self.currency = currency; self.label = label
     }
+    /// Claude's overage line, which the popover flags; everything else is plain spend.
+    public var isOverage: Bool { label == nil }
 }
 
 public struct BalanceLine: Sendable, Equatable {
@@ -132,6 +155,39 @@ public struct StaticLimit: Sendable, Equatable {
     }
 }
 
+/// A section of the report a *valid* credential is simply not entitled to read.
+///
+/// This is not an error and never a thrown one: an ordinary Anthropic or OpenAI API key is a
+/// perfectly good key that cannot read its organization's spend, and an OpenRouter inference key
+/// cannot read the account balance by design. The account is real, the credential works, and the
+/// row says which key kind the missing section would need — it does not show an error, and the
+/// coordinator does not retry it.
+public struct UsageUnavailable: Sendable, Equatable {
+    public enum Section: String, Sendable, Equatable {
+        case usage      // spend / consumption
+        case balance    // money left
+    }
+    /// Only reasons the app actually emits live here. A section a provider has no endpoint for
+    /// at all is not "unavailable" — the row never promised it, and saying so on every refresh
+    /// would be noise, not information.
+    public enum Reason: String, Sendable, Equatable {
+        case requiresAdminKey       // Anthropic Admin API key / OpenAI admin key
+        case requiresManagementKey  // OpenRouter management (provisioning) key
+    }
+    public let section: Section
+    public let reason: Reason
+    public init(_ section: Section, _ reason: Reason) { self.section = section; self.reason = reason }
+
+    /// One quiet sentence for the row. Sentence case, no full stop, names the remedy.
+    public var message: String {
+        let what = section == .usage ? "Usage" : "Balance"
+        switch reason {
+        case .requiresAdminKey:      return "\(what) needs an admin API key"
+        case .requiresManagementKey: return "\(what) needs a management key"
+        }
+    }
+}
+
 public struct UsageReport: Sendable, Equatable {
     public var plan: String?
     public var windows: [Window]
@@ -140,11 +196,13 @@ public struct UsageReport: Sendable, Equatable {
     public var balance: [BalanceLine]
     public var nextBilling: Date?
     public var staticLimits: [StaticLimit]
+    /// Sections this credential cannot read. See `UsageUnavailable`.
+    public var unavailable: [UsageUnavailable]
     public init(plan: String? = nil, windows: [Window] = [], buckets: [Bucket] = [],
                 extra: ExtraUsage? = nil, balance: [BalanceLine] = [], nextBilling: Date? = nil,
-                staticLimits: [StaticLimit] = []) {
+                staticLimits: [StaticLimit] = [], unavailable: [UsageUnavailable] = []) {
         self.plan = plan; self.windows = windows; self.buckets = buckets
         self.extra = extra; self.balance = balance; self.nextBilling = nextBilling
-        self.staticLimits = staticLimits
+        self.staticLimits = staticLimits; self.unavailable = unavailable
     }
 }

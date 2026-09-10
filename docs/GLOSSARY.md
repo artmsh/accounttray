@@ -37,10 +37,15 @@ name, the [alert state](#alert-state) key, the expanded-row key in the popover.
 
 ### credential
 
-The secret itself: `Credential` is an enum over `ClaudeCred`, `CodexCred`, `GeminiCred` and
-`.deepseek(apiKey:)`. Each provider's shape differs (Claude carries `subscriptionType` /
-`rateLimitTier`, Codex carries `accountId` and a verbatim `lastRefresh`, Gemini carries `expiryDate`
-in epoch ms).
+The secret itself: `Credential` is an enum over `ClaudeCred`, `CodexCred`, `GeminiCred`,
+`.deepseek(apiKey:)` and `.apiKey(_:)`. Each OAuth provider's shape differs (Claude carries
+`subscriptionType` / `rateLimitTier`, Codex carries `accountId` and a verbatim `lastRefresh`, Gemini
+carries `expiryDate` in epoch ms).
+
+`.apiKey` is the provider-agnostic case the four [API-key providers](#api-key-provider) share — they
+store nothing but the key, so one case and one pool tag serve all of them. `.deepseek` keeps a case
+of its own only because its items are already written under the `deepseek` tag; re-tagging stored
+credentials would buy a migration and nothing else.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
 
 ### app pool (also credential pool)
@@ -137,20 +142,30 @@ The `Provider` protocol: `fetchUsage(_:account:)` returning a [usage report](#us
 
 ### provider id
 
-`ProviderID`: `claude`, `codex`, `gemini`, `deepseek`. Display names ("Claude Code", "Codex",
-"Gemini CLI", "DeepSeek") are assigned in the UI and in the alert coordinator, not in the enum.
+`ProviderID`: `claude`, `codex`, `gemini`, `deepseek`, `anthropic-api`, `openai-api`, `openrouter`,
+`vercel-ai-gateway`. Raw values are **persisted** — in `Account.poolKey`, in `config.json` and in the
+[alert state](#alert-state) — so adding a case is safe and renaming one orphans every credential
+stored under it. The two `-api` suffixes exist because the same vendors already have a subscription
+case here (`claude` is Claude Code's OAuth login, `codex` is ChatGPT's), and a bare `anthropic` /
+`openai` could never be told apart from those later. Display names ("Claude Code", "Anthropic API",
+"Vercel AI Gateway", …) are assigned in the UI and in the alert coordinator, not in the enum.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
 
 ### provider capability
 
 `ProviderCapability.of(id)`: `supportsOAuth`, `supportsSwitch`, `quotaModel`. Only Claude and Codex
-are switchable; only Claude, Codex and Gemini use OAuth.
+are switchable; only Claude, Codex and Gemini use OAuth. Everything else is an
+[API-key provider](#api-key-provider), and `supportsOAuth` is what the add-account panel keys off to
+ask for a label and a key rather than an email and a browser.
 [`Sources/AccountTrayCore/Provider.swift`](../Sources/AccountTrayCore/Provider.swift)
 
 ### quota model
 
 How a provider's allowance is shaped: `windowed` (Claude, Codex — percentage used of a rolling time
-window), `rollingBuckets` (Gemini — per-model remaining fraction), `balance` (DeepSeek — money).
+window), `rollingBuckets` (Gemini — per-model remaining fraction), `balance` (DeepSeek, Vercel AI
+Gateway — money left), `spend` (Anthropic API, OpenAI API, OpenRouter — money already spent, because
+those APIs publish no balance at all). No API-key provider fills `windows`: an API key has no
+plan-window analogue, and a per-minute token bucket is not one.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
 
 ### snapshot (Codex)
@@ -171,6 +186,26 @@ unlike the log's `primary` / `secondary`.
 [`providers/CodexProvider.swift`](../Sources/AccountTrayCore/providers/CodexProvider.swift),
 [`oauth/OAuthBuilders.swift`](../Sources/AccountTrayCore/oauth/OAuthBuilders.swift)
 
+### API-key provider
+
+`APIKeyProvider`, a `Provider` whose whole credential is a pasted key and which can therefore
+`validateKey` — the cheapest authenticated GET the provider offers, called by the add-account flow
+*before* anything is stored. `AnthropicAPIProvider` (`GET /v1/models?limit=1`), `OpenAIAPIProvider`
+(`GET /v1/models`), `OpenRouterProvider` (`GET /api/v1/key`, which validates and meters at once) and
+`VercelAIGatewayProvider` (`GET /v1/credits` — its `/v1/models` needs no authentication and would
+answer 200 to a garbage key). Failures come back as `APIKeyError`: `.invalidKey` is the user's to
+fix, `.http(_)` is not.
+[`Sources/AccountTrayCore/Provider.swift`](../Sources/AccountTrayCore/Provider.swift),
+[`providers/`](../Sources/AccountTrayCore/providers)
+
+### provider registry
+
+`ProviderRegistry.all()`, the one `[ProviderID: any Provider]` the app runs on. It lives in Core
+rather than in `StatusModel` so the "every provider id has a provider" invariant can be tested
+without building a `StatusModel` (which reaches for the real keychain). A missing entry would
+otherwise surface as a `noCredential` failure — the error row the API-key work exists to avoid.
+[`Sources/AccountTrayCore/Provider.swift`](../Sources/AccountTrayCore/Provider.swift)
+
 ### usage coordinator
 
 Fans `fetchUsage` out across all accounts concurrently and returns `[Account: Result<UsageReport,
@@ -184,7 +219,7 @@ Error>]`; a missing credential is a `CoordinatorError.noCredential` failure, not
 ### usage report
 
 `UsageReport`, the single contract every provider returns: `plan`, `windows`, `buckets`, `extra`,
-`balance`, `nextBilling`, `staticLimits`. A provider fills only the fields its [quota
+`balance`, `nextBilling`, `staticLimits`, `unavailable`. A provider fills only the fields its [quota
 model](#quota-model) has.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
 
@@ -243,14 +278,39 @@ are grouped as `project-wide`.
 
 ### extra usage
 
-Claude's overage: `ExtraUsage { isEnabled, usedCredits, monthlyLimit, currency }` from the
-`extra_usage` object. The popover shows it only when it is enabled *and* something has been spent.
+Money spent against a ceiling: `ExtraUsage { isEnabled, usedCredits, monthlyLimit, currency, label }`.
+`label` carries the line's *meaning* as well as its caption: `nil` is Claude's plan overage (from the
+`extra_usage` object) — an alarm state the moment it is non-zero, drawn in amber with a warning glyph
+— while an API-key provider passes its own caption ("Spend · month", "Spend · total") and is
+`isOverage == false`, so the same figure is drawn without the alarm. The popover shows the line when
+it is enabled and there is either a ceiling or some spend.
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
+[`parsers/ClaudeUsageParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeUsageParser.swift)
+
+### usage unavailable
+
+`UsageUnavailable { section, reason }` in `UsageReport.unavailable`: a section — `usage` or
+`balance` — that a **valid** credential is not entitled to read. Anthropic and OpenAI put spend
+behind an admin credential (`.requiresAdminKey`), and OpenRouter puts the account balance behind a
+management key (`.requiresManagementKey`), so an ordinary key is a working account that simply
+cannot report those. It is never a thrown error and never an [error row](#row-view-model-rowvm): the
+row prints `message` ("Usage needs an admin API key") as its quietest line, and nothing retries,
+because the answer will not change until the key does. `fetchUsage` still *throws* when the
+credential itself is rejected, and on a 429 or a 5xx — a transient failure laundered into
+"needs an admin key" would be a permanent wrong sentence on the row.
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
+[`providers/AnthropicAPIProvider.swift`](../Sources/AccountTrayCore/providers/AnthropicAPIProvider.swift)
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
 [`parsers/ClaudeUsageParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeUsageParser.swift)
 
 ### balance line
 
-DeepSeek's pay-as-you-go money, one per currency: `BalanceLine { currency, total, granted, toppedUp
+Pay-as-you-go money left, one line per currency — DeepSeek's `balance_infos`, Vercel AI Gateway's
+`/v1/credits` (`granted` / `toppedUp` stay zero there: the free allowance and purchased credit are
+not separable on the wire) and OpenRouter's `total_credits − total_usage`, which needs a management
+key. Anthropic and OpenAI publish no balance endpoint at all, for any key kind.
+
+DeepSeek's shape, in detail: `BalanceLine { currency, total, granted, toppedUp
 }` — `granted` is promotional credit, `toppedUp` is money paid in, `total` is what alerts and the
 popover read. Parsed from `balance_infos`; a non-200 response throws rather than being parsed into a
 bogus figure.
@@ -262,7 +322,10 @@ bogus figure.
 `UsageReport.plan`, a free-form display string whose source differs per provider: Claude `"Max"` /
 `"Pro"` (else the org's `rate_limit_tier`), Codex `chatgpt_plan_type` decoded out of the `id_token`
 JWT, Gemini's tier id mapped `free-tier` → `Free`, `legacy-tier` → `Legacy`, `standard-tier` →
-`Paid`. DeepSeek reports none.
+`Paid`, OpenRouter `"management key"` / `"free tier"` from the `is_management_key` / `is_free_tier`
+flags on `/api/v1/key` — which are read from the wire, not a tier name invented for the pill.
+DeepSeek, the Anthropic API and the OpenAI API report none: no endpoint publishes a plan name for
+an API key.
 [`parsers/ClaudeProfileParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeProfileParser.swift),
 [`providers/CodexProvider.swift`](../Sources/AccountTrayCore/providers/CodexProvider.swift),
 [`parsers/GeminiQuotaParser.swift`](../Sources/AccountTrayCore/parsers/GeminiQuotaParser.swift)
@@ -276,8 +339,12 @@ JWT, Gemini's tier id mapped `free-tier` → `Free`, `legacy-tier` → `Legacy`,
 ### row view-model (`RowVM`)
 
 The mapping from a `UsageReport` (or a failure, or nothing yet) to the fields one popover row draws,
-including its `kind`: `loading`, `failed`, `windowed`, `buckets`, `balance`. A `.failed` row reads
-"unavailable — re-login".
+including its `kind`: `loading`, `failed`, `windowed`, `buckets`, `balance`, `spend`, `unavailable`.
+A `.failed` row reads "unavailable — re-login"; `.unavailable` is its opposite — a working account
+whose row prints a [usage-unavailable](#usage-unavailable) sentence — and the two must never be
+confused. `.spend` is chosen off the *formatted* spend string, not off `report.extra != nil`: an
+uncapped key that has spent nothing has an `ExtraUsage` with nothing to draw, and falls through to
+its note.
 [`Sources/AccountTray/TrayTheme.swift`](../Sources/AccountTray/TrayTheme.swift)
 
 ---
@@ -288,7 +355,8 @@ including its `kind`: `loading`, `failed`, `windowed`, `buckets`, `balance`. A `
 
 The account whose credential currently sits in the [provider-native
 location](#provider-native-location), i.e. the one the provider's CLI will use on its next run. Only
-Claude and Codex have the concept; Gemini and DeepSeek return `nil`.
+Claude and Codex have the concept; every other provider returns `nil` — an API key is installed
+nowhere, so there is nothing to be active.
 [`Sources/AccountTrayCore/ActiveDetector.swift`](../Sources/AccountTrayCore/ActiveDetector.swift)
 
 ### switching
@@ -355,6 +423,15 @@ One watchable number: `AlertMetric { provider, poolKey, displayLabel, metricId, 
 `kind` is `usedPercent(_, resetAt:)` (Claude/Codex windows), `remainingFraction(_, resetAt:)`
 (Gemini buckets, keyed by model) or `balance(_)` (DeepSeek, keyed by currency). Metrics are derived
 from a fetched report by `AlertCoordinator.normalize`.
+
+The four [API-key providers](#api-key-provider) emit **no metrics at all**, deliberately. They would
+otherwise inherit DeepSeek's balance-hits-zero policy, where it does not hold: an empty OpenRouter or
+Vercel balance is not an outage (BYOK and free models keep serving; a Vercel team falls through to
+its billing method), so a new or deliberately-empty account would fire a *critical* on its first
+refresh and, since a permanent zero never recovers, never clear. Their real ceilings — OpenAI's
+enforced `spend_limit`, OpenRouter's per-key cap — are hard billing caps rather than quota windows
+that reset, so alerting on them needs [thresholds](#thresholds) of its own rather than the 70/90
+window ladder; that is deferred, not forgotten.
 [`Sources/AccountTrayCore/Alert.swift`](../Sources/AccountTrayCore/Alert.swift),
 [`AlertCoordinator.swift`](../Sources/AccountTrayCore/AlertCoordinator.swift)
 

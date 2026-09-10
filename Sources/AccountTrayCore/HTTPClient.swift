@@ -37,10 +37,18 @@ public final class StubHTTPClient: HTTPClient, @unchecked Sendable {
         get { lock.lock(); defer { lock.unlock() }; return _responses }
         set { lock.lock(); _responses = newValue; lock.unlock() }
     }
+    private var _seen: [String] = []
+    /// Every URL asked for, in order — so a test can assert what was *not* called (a metered
+    /// endpoint) as well as the exact shape of what was.
+    public var seen: [String] { lock.withLock { _seen } }
     public init() {}
     public func send(_ req: HTTPRequest) async throws -> (Data, Int) {
         // `withLock` rather than lock()/unlock(): the latter is unavailable in async contexts.
-        guard let s = lock.withLock({ _responses[req.url.absoluteString] }) else {
+        let s = lock.withLock { () -> Stub? in
+            _seen.append(req.url.absoluteString)
+            return _responses[req.url.absoluteString]
+        }
+        guard let s else {
             return (Data(), 404)
         }
         return (s.body, s.status)

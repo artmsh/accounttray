@@ -7,7 +7,7 @@ import AccountTrayCore
 // overlay, and a bottom toast. The `+`/gear toolbar opens the real Window (the OAuth browser
 // handoff dismisses a menu-bar popover, so add/settings live in a window).
 
-private let ORDER: [ProviderID] = [.claude, .codex, .gemini, .deepseek]
+private let ORDER: [ProviderID] = ProviderInfo.displayOrder
 private let kHeaderH: CGFloat = 43.5 // top(9) + button(25) + bottom(9) + divider(0.5)
 
 /// Resizes the hosting window to a target size.
@@ -195,6 +195,10 @@ struct MenuView: View {
             case .codex:    return URL(string: "https://platform.openai.com/usage")
             case .gemini:   return URL(string: "https://aistudio.google.com/usage")
             case .deepseek: return URL(string: "https://platform.deepseek.com/usage")
+            case .anthropicAPI: return URL(string: "https://console.anthropic.com/settings/usage")
+            case .openaiAPI: return URL(string: "https://platform.openai.com/usage")
+            case .openrouter: return URL(string: "https://openrouter.ai/credits")
+            case .vercelAIGateway: return URL(string: "https://vercel.com/dashboard")
             }
         }()
         if let url { NSWorkspace.shared.open(url) }

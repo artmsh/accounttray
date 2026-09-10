@@ -7,7 +7,7 @@ final class LoginController {
     let pool = KeychainPool(store: AppEnv.secretStore)
     let http = URLSessionHTTPClient()
 
-    enum LoginError: Error { case cancelled, exchangeFailed, stateMismatch }
+    enum LoginError: Error { case cancelled, exchangeFailed, stateMismatch, notAnAPIKeyProvider }
 
     func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
@@ -62,5 +62,15 @@ final class LoginController {
     /// DeepSeek: store the pasted API key.
     func loginDeepSeek(email: String, apiKey: String) throws {
         try pool.save(.deepseek(apiKey: apiKey), for: Account(provider: .deepseek, email: email))
+    }
+
+    /// The API-key providers: prove the key works *before* storing it, using the provider's
+    /// cheapest authenticated GET, so a mistyped key fails in the panel instead of becoming an
+    /// account that silently never reports.
+    func loginAPIKey(provider: ProviderID, email: String, apiKey: String) async throws {
+        guard let p = ProviderRegistry.all()[provider] as? any APIKeyProvider
+        else { throw LoginError.notAnAPIKeyProvider }
+        try await p.validateKey(apiKey)
+        try pool.save(.apiKey(apiKey), for: Account(provider: provider, email: email))
     }
 }

@@ -6,8 +6,9 @@
 [![Swift](https://img.shields.io/badge/Swift-6-orange?logo=swift)](https://swift.org)
 
 A native macOS menu-bar "quota cockpit" for people juggling multiple AI-coding accounts.
-Track plan, quota windows (5h / 1w) + reset timings, extra usage / balance, and the active
-account across **Claude Code**, **Codex**, **Gemini CLI**, and **DeepSeek** — and hot-swap the
+Track plan, quota windows (5h / 1w) + reset timings, extra usage / spend / balance, and the active
+account across **Claude Code**, **Codex**, **Gemini CLI**, **DeepSeek**, and the API-key accounts —
+**Anthropic API**, **OpenAI API**, **OpenRouter** and **Vercel AI Gateway** — and hot-swap the
 active Claude / Codex account when one taps out.
 
 ![AccountTray popover](docs/screenshots/popover.png)
@@ -31,7 +32,14 @@ without a token yet read as "unavailable":
 - **Confirmed switching** — flip the active Claude / Codex account; a confirm step guards the
   live-credential swap, then a toast confirms.
 - **In-app OAuth** — add an account → browser hand-off → token captured into the macOS Keychain
-  (Claude manual-code, Codex / Gemini loopback, DeepSeek API key).
+  (Claude manual-code, Codex / Gemini loopback).
+- **API keys** — paste a key for DeepSeek, the Anthropic or OpenAI platform API, OpenRouter or
+  Vercel AI Gateway; every one but DeepSeek is verified against the provider before it is stored,
+  so a typo fails in the panel instead of becoming an account that never reports.
+- **"Usage needs an admin API key"** — Anthropic and OpenAI put spend behind an admin credential,
+  and OpenRouter puts the balance behind a management key. A plain key is still a real account: the
+  row says in one quiet line which key kind the missing reading would need, and never shows an
+  error or retries.
 - **Quota alerts** — opt-in system notifications when a window crosses 70 % (warning) or
   90 % (critical) used — or, for a DeepSeek balance, when it reaches zero — one per metric,
   with a recovered notice when it resets; toggled in Settings.
@@ -89,7 +97,7 @@ Gemini CLI log none, and the window says so rather than guessing from wall-clock
 
 Accounts live in `~/.config/account-tray/config.json` as `{provider, email}` pairs; credentials
 live in the app's own macOS Keychain pool (`dev.corevector.accounttray`). Add accounts via the
-menu-bar **＋** → provider → browser sign-in. Switching writes the provider's native location
+menu-bar **＋** → provider → browser sign-in, or → API key for the key-based providers. Switching writes the provider's native location
 (Claude Keychain item — merged to preserve the sibling `mcpOAuth` tokens; Codex `auth.json`,
 written atomically).
 
@@ -108,6 +116,14 @@ panel (not an error).
 | Codex | local `~/.codex/logs_2.sqlite` rate-limits, else live `chatgpt.com/backend-api/wham/usage` | ✅ |
 | Gemini CLI | `cloudcode-pa…:retrieveUserQuota` rolling buckets | — |
 | DeepSeek | `api.deepseek.com/user/balance` (pay-as-you-go) | — |
+| Anthropic API | `/v1/organizations/cost_report` month-to-date spend — **admin credential only**; a plain key reports none | — |
+| OpenAI API | `/v1/organization/costs` + `/spend_limit` month-to-date spend against the enforced cap — **admin key only** | — |
+| OpenRouter | `/api/v1/key` spend + that key's cap; balance from `/api/v1/credits` — **management key only** | — |
+| Vercel AI Gateway | `/v1/credits` balance + spend to date (any gateway key) | — |
+
+API keys report money, not quota windows: there is no plan-window analogue for an API key, so those
+rows show spend and balance only. The metered Vercel `/v1/report` endpoint ($5 per 1,000 queries) is
+never called.
 
 ## Versioning & releases
 
@@ -128,7 +144,7 @@ the next bump.
 
 ```sh
 swift build           # build
-swift test            # 124 unit tests (Core + app logic)
+swift test            # 253 unit tests (Core + app logic)
 ./packaging/bundle.sh # build + version-stamp + sign AccountTray.app (ad-hoc by default)
 ./packaging/notarize.sh # notarize + staple a Developer-ID-signed AccountTray.app (see docs/DISTRIBUTION.md)
 

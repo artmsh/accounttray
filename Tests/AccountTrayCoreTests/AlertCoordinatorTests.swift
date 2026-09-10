@@ -197,6 +197,32 @@ private func makeCoordinator(delivery: FakeDelivery, url: URL? = nil) -> AlertCo
     #expect(delivery.posted[0].body.contains("depleted"))
 }
 
+@Test func apiKeyProvidersRaiseNoAlertsEvenAtAZeroBalance() async {
+    // Deliberate: an empty OpenRouter or Vercel balance is not an outage the way an empty DeepSeek
+    // prepaid balance is (BYOK and free models keep serving; a Vercel team falls through to its
+    // billing method), and a permanent zero would fire critical on the first refresh and never
+    // recover. `normalize` therefore emits nothing for these providers at all.
+    let coord = makeCoordinator(delivery: FakeDelivery())
+    for id: ProviderID in [.anthropicAPI, .openaiAPI, .openrouter, .vercelAIGateway] {
+        let a = acc(id, "k")
+        let r = UsageReport(extra: ExtraUsage(isEnabled: true, usedCredits: 4_000, monthlyLimit: 10,
+                                              currency: "USD", label: "Spend · month"),
+                            balance: [balance("USD", Decimal(0))])
+        #expect(coord.normalize(report: r, account: a).isEmpty, "\(id.rawValue) raised a metric")
+    }
+}
+
+@Test func apiKeyProvidersDeliverNoNotifications() async {
+    let delivery = FakeDelivery()
+    let coord = makeCoordinator(delivery: delivery)
+    let a = acc(.vercelAIGateway, "team")
+    let results: [Account: Result<UsageReport, Error>] = [
+        a: .success(report(balance: [balance("USD", Decimal(0))])),
+    ]
+    await coord.process(results: results, alertsEnabled: true)
+    #expect(delivery.posted.isEmpty)
+}
+
 @Test func notificationsOrderedDeterministically() async {
     let delivery = FakeDelivery()
     let coord = makeCoordinator(delivery: delivery)

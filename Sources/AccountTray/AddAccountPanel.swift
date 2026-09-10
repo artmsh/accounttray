@@ -15,12 +15,14 @@ struct AddAccountPanel: View {
     @State private var email: String = ""
     @Environment(\.colorScheme) private var scheme
 
-    private let order: [ProviderID] = [.claude, .codex, .gemini, .deepseek]
+    private let order: [ProviderID] = ProviderInfo.displayOrder
 
     var body: some View {
         let t = Tokens(scheme)
-        // DeepSeek's "email" is just a label (no OAuth), so it only needs to be non-empty.
-        let ready = provider == .deepseek ? !email.isEmpty : email.contains("@")
+        // An API-key provider's "email" is just a label — nothing signs in as it — so it only needs
+        // to be non-empty. Keyed off the capability, not off a provider list that would go stale.
+        let usesBrowser = ProviderCapability.of(provider).supportsOAuth
+        let ready = usesBrowser ? email.contains("@") : !email.isEmpty
 
         VStack(spacing: 0) {
             // Header (padding 10px 12px, gap 9)
@@ -36,14 +38,21 @@ struct AddAccountPanel: View {
 
             Rectangle().fill(t.hair).frame(height: 0.5)
 
-            // PROVIDER section
+            // PROVIDER section. The list scrolls inside a fixed height: the window this panel
+            // lives in is deliberately non-resizable (see AppDelegate.openSettings), so a provider
+            // list that grows with every new provider would push the email field and the Continue
+            // button off the bottom instead of making the window taller.
             VStack(alignment: .leading, spacing: 9) {
                 SecLabel("PROVIDER")
-                VStack(spacing: 6) {
-                    ForEach(order, id: \.self) { p in
-                        providerOption(p, selected: p == provider, t: t)
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(order, id: \.self) { p in
+                            providerOption(p, selected: p == provider, t: t)
+                        }
                     }
+                    .padding(.vertical, 1)
                 }
+                .frame(maxHeight: 196)
             }
             .padding(.horizontal, 14)
             .padding(.top, 12)
@@ -53,7 +62,7 @@ struct AddAccountPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 SecLabel("EMAIL")
                 HStack(spacing: 8) {
-                    TextField(provider == .deepseek ? "label (e.g. work)" : "you@example.com", text: $email)
+                    TextField(usesBrowser ? "you@example.com" : "label (e.g. work)", text: $email)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12.5, design: .monospaced))
                         .foregroundStyle(t.text)
@@ -74,9 +83,9 @@ struct AddAccountPanel: View {
             // Footer (padding 10px 14px 15px)
             Button(action: { if ready { onContinue(provider, email) } }) {
                 HStack(spacing: 7) {
-                    Text(provider == .deepseek ? "Continue" : "Continue with browser")
+                    Text(usesBrowser ? "Continue with browser" : "Continue")
                         .font(.system(size: 12.5, weight: .medium))
-                    Image(systemName: provider == .deepseek ? "chevron.right" : "arrow.up.right")
+                    Image(systemName: usesBrowser ? "arrow.up.right" : "chevron.right")
                         .font(.system(size: 13))
                 }
                 .foregroundStyle(.white)

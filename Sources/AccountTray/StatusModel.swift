@@ -32,10 +32,7 @@ final class StatusModel: ObservableObject {
     private let alertCoordinator = AlertCoordinator(delivery: SystemNotificationDelivery.shared)
     private var timer: Timer?
 
-    private lazy var providers: [ProviderID: any Provider] = [
-        .claude: ClaudeProvider(), .codex: CodexProvider(),
-        .gemini: GeminiProvider(), .deepseek: DeepSeekProvider(),
-    ]
+    private lazy var providers: [ProviderID: any Provider] = ProviderRegistry.all()
     private lazy var detector = ActiveDetector(pool: pool, nativeStore: AppEnv.nativeStore)
 
     func start() {

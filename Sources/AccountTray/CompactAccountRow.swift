@@ -187,6 +187,25 @@ struct CompactAccountRow: View {
                     Spacer(minLength: 0)
                 }
 
+            case .spend:
+                // Same one-line shape as the balance row above it: what was spent, and the ceiling
+                // when the provider reports one. No alarm colour — metered API spend is the point
+                // of an API key, not an overage.
+                (Text(vm.extraLabel.lowercased() + " ")
+                    + Text(vm.extra ?? "—").fontWeight(.bold).foregroundColor(t.text)
+                    + Text(vm.extraLimit.map { " / \($0)" } ?? ""))
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(t.text2)
+
+            case .unavailable:
+                // A working credential that is not entitled to this reading. Deliberately the
+                // quietest line in the row — `text2`, no icon, no amber — because nothing is wrong.
+                Text(vm.notes.first ?? "usage unavailable for this key")
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(t.text2)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
             case .loading:
                 ProgressView()
                     .controlSize(.mini)
@@ -259,12 +278,28 @@ struct AccountDetail: View {
                 if !vm.staticLimits.isEmpty {
                     staticLimits(t, vm.staticLimits)
                 }
-            case .balance, .loading, .failed:
+            case .balance, .spend, .unavailable, .loading, .failed:
                 EmptyView()
             }
 
             if let credits = vm.credits {
                 creditBalance(t, credits)
+            }
+
+            // Metered API spend gets a row of its own rather than the footer's overage line: with
+            // a ceiling ("Spend · month $12.40 / $100.00") it does not fit beside "Manage plan",
+            // and the footer's job is to leave the actions their intrinsic width. Same shape as the
+            // credit-balance row above — label left, figure right — in `text` rather than `green`,
+            // which stays the balance's colour.
+            if let spent = vm.extra, !vm.extraIsOverage {
+                spendLine(t, label: vm.extraLabel, spent: spent, limit: vm.extraLimit)
+            }
+
+            // A `.unavailable` row already prints its first note as the collapsed line; repeating
+            // it here would say the same sentence twice in one row.
+            let detailNotes = vm.kind == .unavailable ? Array(vm.notes.dropFirst()) : vm.notes
+            if !detailNotes.isEmpty {
+                notes(t, detailNotes)
             }
 
             footer(t)
@@ -289,6 +324,38 @@ struct AccountDetail: View {
         .padding(.init(top: 6, leading: 14, bottom: 6, trailing: 14))
     }
 
+    /// What this credential is not entitled to read, and which key kind would read it. A quiet
+    /// secondary line: it is a property of the key, not a failure, and it will not change between
+    /// refreshes.
+    private func notes(_ t: Tokens, _ lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(lines, id: \.self) { line in
+                HStack(spacing: 5) {
+                    Image(systemName: "key").font(.system(size: 9.5))
+                    Text(line).font(.system(size: 10.5))
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(t.text3)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.init(top: 6, leading: 14, bottom: 4, trailing: 14))
+    }
+
+    private func spendLine(_ t: Tokens, label: String, spent: String, limit: String?) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(t.text)
+            Spacer(minLength: 8)
+            (Text(spent).fontWeight(.bold) + Text(limit.map { " / \($0)" } ?? "")
+                .foregroundColor(t.text2))
+                .font(.system(size: 13, design: .monospaced))
+                .foregroundStyle(t.text)
+        }
+        .padding(.init(top: 8, leading: 14, bottom: 8, trailing: 14))
+    }
+
     private func creditBalance(_ t: Tokens, _ credits: String) -> some View {
         HStack(spacing: 8) {
             Text("Credit balance")
@@ -304,7 +371,7 @@ struct AccountDetail: View {
 
     private func footer(_ t: Tokens) -> some View {
         HStack(spacing: 10) {
-            if let extra = vm.extra {
+            if let extra = vm.extra, vm.extraIsOverage {
                 HStack(spacing: 4) {
                     // The alert glyph marks money actually being spent. An account that has
                     // merely switched extra usage on, and spent nothing, is not a warning —
@@ -317,10 +384,12 @@ struct AccountDetail: View {
                     // The limit run stays monospaced at the same size — a proportional number
                     // beside a mono one reads as a glyph bug, not as hierarchy. Secondary comes
                     // from weight and `text2`, the way the static-limit rows above do it.
-                    (Text("Extra ")
+                    // Amber is the overage colour, and only that: an API key's metered spend is
+                    // the same line without the alarm, in `text`.
+                    (Text(vm.extraLabel + " ")
                         + Text(extra)
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(t.amber)
+                            .foregroundColor(vm.extraIsOverage ? t.amber : t.text)
                         + Text(vm.extraLimit.map { " / \($0)" } ?? "")
                             .font(.system(size: 10.5, design: .monospaced)))
                         .font(.system(size: 10.5))
