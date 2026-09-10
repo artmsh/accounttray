@@ -35,12 +35,25 @@ final class StatusModel: ObservableObject {
     private let alertCoordinator = AlertCoordinator(delivery: SystemNotificationDelivery.shared)
     private var timer: Timer?
 
-    private lazy var providers: [ProviderID: any Provider] = ProviderRegistry.all()
-    private lazy var detector = ActiveDetector(pool: pool, nativeStore: AppEnv.nativeStore)
+    private let providers: [ProviderID: any Provider]
+    private let detector: ActiveDetector
 
-    init(secretStore: SecretStore = AppEnv.secretStore, configURL: URL = AppEnv.configURL) {
-        self.pool = KeychainPool(store: secretStore)
+    /// `providers` and `nativeStore` are injected for the same reason `secretStore` and `configURL`
+    /// are: every mutating call ends in `Task { await refresh() }`, which fans out over the real
+    /// provider registry (live HTTPS to the provider APIs, with whatever key the pool hands back)
+    /// and asks `ActiveDetector` to read the provider-native locations. A test that leaves those on
+    /// their defaults makes network calls and reads the user's real Keychain and `~/.claude` from a
+    /// detached task that outlives the assertions. Pass an empty registry to keep a test's refresh
+    /// inert.
+    init(secretStore: SecretStore = AppEnv.secretStore,
+         configURL: URL = AppEnv.configURL,
+         providers: [ProviderID: any Provider] = ProviderRegistry.all(),
+         nativeStore: SecretStore = AppEnv.nativeStore) {
+        let pool = KeychainPool(store: secretStore)
+        self.pool = pool
         self.configURL = configURL
+        self.providers = providers
+        self.detector = ActiveDetector(pool: pool, nativeStore: nativeStore)
     }
 
     func start() {

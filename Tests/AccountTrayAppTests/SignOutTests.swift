@@ -2,9 +2,11 @@ import XCTest
 import AccountTrayCore
 @testable import AccountTray
 
-/// Sign-out has to remove the credential, not just the row. Driven over an in-memory secret store
-/// and a throwaway config file: an app-target test inherits the real dependencies otherwise, and
-/// would read the user's Keychain and rewrite their real `~/.config/account-tray/config.json`.
+/// Sign-out has to remove the credential, not just the row. Driven over an in-memory secret store,
+/// a throwaway config file and an empty provider registry: an app-target test inherits the real
+/// dependencies otherwise, and `removeAccount` ends in a detached `Task { await refresh() }` that
+/// outlives the assertions — with the defaults it would read the user's Keychain, rewrite their
+/// real `~/.config/account-tray/config.json`, and make live API calls with the stub keys below.
 @MainActor
 final class SignOutTests: XCTestCase {
     private var configURL: URL!
@@ -27,7 +29,8 @@ final class SignOutTests: XCTestCase {
         try pool.save(.apiKey("sk-gone"), for: gone)
         try pool.save(.apiKey("sk-kept"), for: kept)
 
-        let model = StatusModel(secretStore: store, configURL: configURL)
+        let model = StatusModel(secretStore: store, configURL: configURL,
+                                providers: [:], nativeStore: store)
         model.config.accounts = [gone, kept]
         model.removeAccount(gone)
 
@@ -47,7 +50,8 @@ final class SignOutTests: XCTestCase {
         let pool = KeychainPool(store: store)
         try pool.save(.apiKey("pool-copy"), for: acct)
 
-        let model = StatusModel(secretStore: store, configURL: configURL)
+        let model = StatusModel(secretStore: store, configURL: configURL,
+                                providers: [:], nativeStore: store)
         model.config.accounts = [acct]
         model.removeAccount(acct)
 
@@ -63,7 +67,8 @@ final class SignOutTests: XCTestCase {
         let acct = Account(provider: .openaiAPI, email: "work")
         try pool.save(.apiKey("sk-old"), for: acct)
 
-        let model = StatusModel(secretStore: store, configURL: configURL)
+        let model = StatusModel(secretStore: store, configURL: configURL,
+                                providers: [:], nativeStore: store)
         model.config.accounts = [acct]
         model.removeAccount(acct)
         model.addAccount(acct)
