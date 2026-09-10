@@ -101,8 +101,22 @@
             runHook preInstall
             mkdir -p "$out/Applications"
             cp -R AccountTray.app "$out/Applications/AccountTray.app"
+
+            # A wrapper, NOT `ln -s .../Contents/MacOS/AccountTray`. Exec'ing the
+            # binary *through a symlink* leaves CFBundle resolving Bundle.main to
+            # the symlink's own directory: bundleIdentifier comes back nil and
+            # bundleURL.pathExtension is "" instead of "app". AccountTray reads
+            # both — SystemNotificationDelivery.unbundled goes true and silently
+            # swallows every quota alert, and Settings reports the version as
+            # "dev". Measured with a probe bundle: symlink -> bundleID nil,
+            # exec of the real path -> bundleID intact. The wrapper also survives
+            # the extra ~/.nix-profile/bin indirection, which a symlink does not.
             mkdir -p "$out/bin"
-            ln -s "$out/Applications/AccountTray.app/Contents/MacOS/AccountTray" "$out/bin/accounttray"
+            cat > "$out/bin/accounttray" <<EOF
+            #!${pkgs.runtimeShell}
+            exec "$out/Applications/AccountTray.app/Contents/MacOS/AccountTray" "\$@"
+            EOF
+            chmod +x "$out/bin/accounttray"
             runHook postInstall
           '';
 
@@ -281,9 +295,16 @@
         install =
           pkgs.runCommand "accounttray-check-install"
             {
-              app = "${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/Applications/AccountTray.app";
+              # NOT `pkg`: stdenv's setup.sh uses a global shell variable of that
+              # name while it walks the build inputs, so a derivation attribute
+              # called `pkg` is silently overwritten before buildCommand runs
+              # (it arrives holding a random setup-hook store path, and every
+              # assertion below then fails against a directory that does not
+              # exist).
+              accounttrayPkg = "${self.packages.${pkgs.stdenv.hostPlatform.system}.default}";
             }
             ''
+              app="$accounttrayPkg/Applications/AccountTray.app"
               test -x "$app/Contents/MacOS/AccountTray"
               test -f "$app/Contents/Info.plist"
               test -f "$app/Contents/_CodeSignature/CodeResources"
@@ -291,6 +312,14 @@
                 echo "AppleDouble leftovers in the bundle — codesign --verify will reject it" >&2
                 exit 1
               fi
+
+              # $out/bin/accounttray must exec the binary at its real path inside
+              # the bundle. A symlink passes `test -x` and even runs — but
+              # Bundle.main then resolves to $out/bin, and the app drops every
+              # notification. `test ! -L` is the assertion with teeth.
+              test -x "$accounttrayPkg/bin/accounttray"
+              test ! -L "$accounttrayPkg/bin/accounttray"
+              grep -q 'Applications/AccountTray.app/Contents/MacOS/AccountTray' "$accounttrayPkg/bin/accounttray"
               touch $out
             '';
       });

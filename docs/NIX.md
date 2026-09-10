@@ -60,16 +60,23 @@ open -a ~/.nix-profile/Applications/AccountTray.app
 nix build git+https://github.com/artmsh/accounttray
 
 # Launch straight out of the store, no install. This execs the bundle's binary
-# directly rather than going through LaunchServices — fine for a menu-bar-only
-# app, but it will start a SECOND instance if one is already running, and the
-# two will fight over the same Keychain items. Check `pgrep -fl AccountTray`
-# first, and stop the extra one by pid (`kill <pid>`) — never by name, which
-# would quit every instance.
+# directly rather than going through LaunchServices, so it will start a SECOND
+# instance if one is already running, and the two will fight over the same
+# Keychain items. Check `pgrep -fl AccountTray` first, and stop the extra one by
+# pid (`kill <pid>`) — never by name, which would quit every instance.
 nix run git+https://github.com/artmsh/accounttray
 
 # Development shell (release/packaging tooling; Swift comes from your Xcode)
 nix develop git+https://github.com/artmsh/accounttray
 ```
+
+`$out/bin/accounttray` (what `nix run` and a profile install put on `$PATH`) is a wrapper that
+`exec`s `Contents/MacOS/AccountTray` at its real path inside the bundle — **not** a symlink to it.
+That is load-bearing, not tidiness: exec'ing the binary through a symlink leaves CFBundle resolving
+`Bundle.main` to the symlink's own directory, so `bundleIdentifier` is `nil` and
+`bundleURL.pathExtension` is `""`. AccountTray reads both — `SystemNotificationDelivery` treats that
+as "unbundled" and silently drops every quota alert, and Settings reports the version as `dev`.
+`checks.install` asserts the wrapper is not a symlink for exactly that reason.
 
 The flake reference itself needs no special TLS setup: Nix's git fetcher accepts Forgejo's
 certificate (verified — `nix flake metadata git+https://github.com/artmsh/accounttray` clones cleanly). Only
@@ -205,9 +212,10 @@ problem, or a forgotten `dontFixup`. Two checks close that gap:
 - **`checks.pins`** — offline; validates the shape of `nix/pin.json` and `nix/snapshot.json`, and
   rejects the placeholder hash in the *versioned* pin (the snapshot pin is allowed to hold it).
 - **`checks.install`** — forces the fetch, the unzip and the prune to actually happen, then asserts
-  the bundle is well formed **and carries no `._*` leftovers**. The negative assertion is the one
-  with teeth: `test -x .../MacOS/AccountTray` passes on the broken bundle too, because stray
-  AppleDouble files do not clear the executable bit.
+  the bundle is well formed, **carries no `._*` leftovers**, and that `bin/accounttray` is an exec
+  wrapper rather than a symlink. Both negative assertions are the ones with teeth: `test -x` passes
+  on the AppleDouble-polluted bundle too (stray files do not clear the executable bit), and it
+  passes on a symlinked `bin/accounttray` too (which runs, but unbundled).
 
 Neither check runs `codesign` — that would drag `/usr/bin` into a supposedly pure check. Use
 `nix run .#verify-install` for that.
