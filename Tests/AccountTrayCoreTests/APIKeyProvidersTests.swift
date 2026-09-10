@@ -237,6 +237,41 @@ private let orCreditsURL = "https://openrouter.ai/api/v1/credits"
     #expect(report.extra?.monthlyLimit == nil)
 }
 
+// A management key that cannot read /credits has nothing to say about the balance. Rather than
+// returning a report with the balance quietly absent — indistinguishable from an account genuinely
+// holding $0.00 — the fetch fails, so the row reads `.failed` and the next refresh retries it.
+@Test func openRouterManagementKeyFailingCreditsThrowsRatherThanDroppingTheBalance() async {
+    let http = StubHTTPClient()
+    http.responses[orKeyURL] = .init(status: 200, body: Data(Fixtures.openrouterManagementKey.utf8))
+    http.responses[orCreditsURL] = .init(status: 500, body: Data(#"{"error":"upstream"}"#.utf8))
+    await #expect(throws: APIKeyError.http(500)) {
+        _ = try await OpenRouterProvider(http: http)
+            .fetchUsage(key, account: Account(provider: .openrouter, email: "ops"))
+    }
+}
+
+// Schema drift is the other way /credits stops answering, and `try?` swallowed it identically.
+@Test func openRouterMalformedCreditsBodyThrows() async {
+    let http = StubHTTPClient()
+    http.responses[orKeyURL] = .init(status: 200, body: Data(Fixtures.openrouterManagementKey.utf8))
+    http.responses[orCreditsURL] = .init(status: 200, body: Data(#"{"data":{"credits":"59.25"}}"#.utf8))
+    await #expect(throws: (any Error).self) {
+        _ = try await OpenRouterProvider(http: http)
+            .fetchUsage(key, account: Account(provider: .openrouter, email: "ops"))
+    }
+}
+
+// A key that reads /key but is refused by /credits is not a working management credential.
+@Test func openRouterCreditsUnauthorizedIsAnInvalidKey() async {
+    let http = StubHTTPClient()
+    http.responses[orKeyURL] = .init(status: 200, body: Data(Fixtures.openrouterManagementKey.utf8))
+    http.responses[orCreditsURL] = .init(status: 403, body: Data(#"{"error":{"message":"No auth"}}"#.utf8))
+    await #expect(throws: APIKeyError.invalidKey) {
+        _ = try await OpenRouterProvider(http: http)
+            .fetchUsage(key, account: Account(provider: .openrouter, email: "ops"))
+    }
+}
+
 @Test func openRouterBadKeyThrows() async {
     let http = StubHTTPClient()
     http.responses[orKeyURL] = .init(status: 401, body: Data(#"{"error":{"message":"No auth"}}"#.utf8))
