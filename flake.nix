@@ -30,9 +30,14 @@
       #     on AccountTray-v4.zip. The release runner is Apple Silicon and does
       #     not emit a universal binary, and Rosetta translates x86_64 onto
       #     arm64, never the reverse — so an Intel Mac cannot run these bits.
-      #  2. nixpkgs. `nix flake check --all-systems` on this pin reports
-      #     "Nixpkgs 26.11 has dropped support for x86_64-darwin", so even the
-      #     Swift-free devShell cannot be evaluated there any more.
+      #  2. nixpkgs. Evaluating this pin for that platform throws "Nixpkgs 26.11
+      #     has dropped support for x86_64-darwin", so even the Swift-free
+      #     devShell cannot be evaluated there any more. Measured with
+      #       nix eval --impure --expr \
+      #         '(builtins.getFlake (toString ./.)).inputs.nixpkgs.legacyPackages.x86_64-darwin.hello.name'
+      #     `nix flake check --all-systems` does NOT surface it — with only
+      #     aarch64-darwin in `systems` there is nothing there for it to
+      #     evaluate; adding the system to the list is what makes it fail.
       #
       # If the runner ever starts producing `arm64 x86_64`, reason 2 still
       # stands: an Intel entry would need an older nixpkgs branch
@@ -157,6 +162,20 @@
             # there is no trust-on-first-use window the way there is with
             # `nix store prefetch-file`.
             set -euo pipefail
+
+            case "''${1:-}" in
+              -h|--help)
+                echo "usage: update-snapshot [REPO_ROOT]"
+                echo
+                echo "Rewrites REPO_ROOT/nix/snapshot.json (default: \$PWD) from"
+                echo "${snapshotMetaUrl}."
+                exit 0
+                ;;
+              -*)
+                echo "update-snapshot: unknown option '$1' (only [REPO_ROOT] is accepted)" >&2
+                exit 2
+                ;;
+            esac
 
             root="''${1:-$PWD}"
             if [ ! -f "$root/nix/snapshot.json" ]; then

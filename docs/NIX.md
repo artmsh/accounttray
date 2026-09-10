@@ -31,9 +31,18 @@ Every output — `packages`, `apps`, `checks`, `devShells`, `formatter` — exis
 1. **The app is arm64-only.** `lipo -archs AccountTray.app/Contents/MacOS/AccountTray` on the v4
    release reports `arm64`, not `arm64 x86_64`. Rosetta translates x86_64 onto arm64, never the
    reverse, so these bits cannot run on an Intel Mac.
-2. **nixpkgs has dropped Intel macOS.** `nix flake check --all-systems` against this flake's
-   nixpkgs pin fails with `error: Nixpkgs 26.11 has dropped support for x86_64-darwin` — so even
-   the Swift-free devShell cannot be evaluated there.
+2. **nixpkgs has dropped Intel macOS.** Evaluating this flake's nixpkgs pin for that platform fails
+   outright — so even the Swift-free devShell could not be evaluated there:
+
+   ```sh
+   nix eval --impure --expr \
+     '(builtins.getFlake (toString ./.)).inputs.nixpkgs.legacyPackages.x86_64-darwin.hello.name'
+   # error: Nixpkgs 26.11 has dropped support for x86_64-darwin.
+   ```
+
+   `nix flake check --all-systems` does **not** show this and passes: `systems` lists only
+   `aarch64-darwin`, so there are no x86_64-darwin outputs for it to evaluate. Adding
+   `"x86_64-darwin"` to `systems` is what would turn the error above into a failing check.
 
 If the release runner ever emits a universal binary, reason 2 still stands: an Intel entry would
 need an older nixpkgs branch (`nixpkgs-26.05-darwin`), not just another string in `systems`.
