@@ -13,11 +13,11 @@ active Claude / Codex account when one taps out.
 
 ![AccountTray popover](docs/screenshots/popover.png)
 
-The menu-bar glance is image-only: one bar per provider for the active account's 5-hour window,
-recoloured green → amber → red as it depletes, with a pace mark where the clock has got to. The
-textual reading — `22%[+23]`, spend plus a pace bracket — is the button's tooltip and accessibility
-label. Below, the glyph as the app rasterizes it, at 8× (the status item can sit under the notch,
-where it cannot be photographed):
+The menu-bar glance is image-only: a bar for Claude and one for Codex, each the active account's
+5-hour window, recoloured green → amber → red as it depletes, with a pace mark where the clock has
+got to. The textual reading — `22%[+23]`, spend plus a pace bracket — is the button's tooltip and
+accessibility label. Below, the glyph as the app rasterizes it, at 8× (the status item can sit under
+the notch, where it cannot be photographed):
 
 ![Menu-bar glance](docs/screenshots/glance.png)
 
@@ -29,7 +29,7 @@ without a token yet read as "unavailable":
 
 ## Features
 
-- **Glanceable menu bar** — a stacked bar per provider on the active account's 5-hour window,
+- **Glanceable menu bar** — stacked bars on the active Claude and Codex 5-hour windows,
   system-adaptive; `%[±pace]` in the tooltip and the accessibility label.
 - **Per-provider groups** — minimal rows with inline 5h / 1w fuel-gauge meters; tap to expand
   the full breakdown (windows, reset times, extra usage / credit balance, manage / sign-out).
