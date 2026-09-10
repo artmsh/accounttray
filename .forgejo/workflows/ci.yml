@@ -97,6 +97,13 @@ jobs:
       # job falls back to the token Forgejo provisions for the run. No secrets
       # are set on this repo today, so the fallback is what actually publishes —
       # if it turns out not to carry release-creation rights, add RELEASE_TOKEN.
+      #
+      # The token is used here (the already-released check is an API call) but is
+      # NOT exported. Writing it to $GITHUB_ENV would hand a repository-write
+      # credential to every later step — `./packaging/bundle.sh`, the `swift
+      # build` inside it, and everything that build compiles and runs. The one
+      # step that publishes resolves it again from its own step-level `env:`.
+      # snapshot.yml was fixed the same way in 5e5c6f5.
       - name: Resolve API, token and release-worthiness
         id: check
         env:
@@ -121,7 +128,6 @@ jobs:
           [ -n "$TOKEN" ] || TOKEN="${FALLBACK_TOKEN:-}"
           : "${TOKEN:?no RELEASE_TOKEN secret and no run token — cannot publish}"
           echo "::add-mask::$TOKEN"
-          echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
 
           ID=$(curl -ksS -H "Authorization: token $TOKEN" "$API/releases/tags/v$V" | jq -r '.id // empty')
           if [ -n "$ID" ]; then
@@ -216,9 +222,20 @@ jobs:
       # re-run of a partially-failed release is idempotent rather than red.
       - name: Create release
         if: steps.check.outputs.go == 'true'
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          FALLBACK_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           V="${{ steps.ver.outputs.version }}"
+          # Resolved here rather than carried in $GITHUB_ENV from the guard step:
+          # this is the last step that needs the credential, and the only one that
+          # gets it. (A step-level `env:` is fine on this instance — it is a
+          # *job*-level `env:` holding `${{ github.* }}` that kills the job.)
+          TOKEN="${RELEASE_TOKEN:-}"
+          [ -n "$TOKEN" ] || TOKEN="${FALLBACK_TOKEN:-}"
+          : "${TOKEN:?no RELEASE_TOKEN secret and no run token — cannot publish}"
+          echo "::add-mask::$TOKEN"
           AUTH="Authorization: token $TOKEN"
           BODY=$(jq -Rs . < release_notes.md)
           RID=$(curl -ksS -H "$AUTH" -X POST "$API/releases" \
