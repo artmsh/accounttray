@@ -363,7 +363,12 @@ struct RowVM {
                 if let limit = e.monthlyLimit {
                     extra = Tray.money(used, e.currency)
                     extraLimit = Tray.money(limit, e.currency)
-                } else if used > 0 {
+                } else if used > 0 || (!e.isOverage && r.balance.isEmpty) {
+                    // "Nothing spent, nothing to say" is an *overage* rule: an untouched extra-usage
+                    // ceiling is not news, and neither is a zero beside a balance. But when metered
+                    // spend is the only money the row has, "$0.00 this month" is the whole reading —
+                    // suppressing it drops the row into the balance branch below, which then claims
+                    // a credit balance the Anthropic and OpenAI platform APIs do not have at all.
                     extra = Tray.money(used, e.currency); extraLimit = nil
                 } else {
                     extra = nil; extraLimit = nil
@@ -407,11 +412,12 @@ struct RowVM {
                     StaticLimitVM(model: $0.model, text: Self.staticLimitText($0))
                 }
             } else {
-                // Money, in falling order of what the row can actually say. `.spend` keys off the
-                // formatted string rather than `r.extra != nil`: an uncapped key that has spent
-                // nothing has an `ExtraUsage` with nothing to draw, and must fall through to its
-                // unavailability note rather than paint a blank line.
+                // Money, in falling order of what the row can actually say. A key that has spent
+                // nothing yet and carries a reason leads with the reason — "Balance needs a
+                // management key" is the news on an OpenRouter key's first day, not "$0.00".
+                let spent = (r.extra?.usedCredits ?? 0) > 0
                 if !r.balance.isEmpty { kind = .balance }
+                else if !notes.isEmpty && !spent { kind = .unavailable }
                 else if extra != nil { kind = .spend }
                 else if !notes.isEmpty { kind = .unavailable }
                 else { kind = .balance }

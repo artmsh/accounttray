@@ -46,15 +46,29 @@ final class RowVMAPIKeyTests: XCTestCase {
     }
 
     func testUncappedKeyWithNothingSpentFallsThroughToItsNote() {
-        // The trap: `extra` is non-nil here, but formats to nothing (no spend, no ceiling). Picking
-        // `.spend` off the presence of `ExtraUsage` would draw a blank line instead of the reason.
+        // An uncapped key that has spent nothing: the collapsed line leads with the reason there is
+        // no balance, which is the news on the key's first day — "$0.00" is not. The figure still
+        // rides in the expanded panel, so the line is never blank.
         let r = vm(.openrouter, UsageReport(extra: ExtraUsage(
             isEnabled: true, usedCredits: 0, monthlyLimit: nil, currency: "USD",
             label: "Spend · month"),
             unavailable: [UsageUnavailable(.balance, .requiresManagementKey)]))
-        XCTAssertNil(r.extra)
+        XCTAssertEqual(r.extra, "$0.00")
         XCTAssertEqual(r.kind, .unavailable)
         XCTAssertEqual(r.notes, ["Balance needs a management key"])
+    }
+
+    func testAdminKeyThatHasSpentNothingYetIsStillASpendRow() {
+        // The first of the month, every month: an admin key whose org has spent nothing and has no
+        // enforced ceiling. `.balance` would draw "credits — · pay-as-you-go" — a credit balance
+        // neither the Anthropic nor the OpenAI platform API has any endpoint for.
+        let r = vm(.anthropicAPI, UsageReport(extra: ExtraUsage(
+            isEnabled: true, usedCredits: 0, monthlyLimit: nil, currency: "USD",
+            label: "Spend · month")))
+        XCTAssertEqual(r.kind, .spend)
+        XCTAssertEqual(r.extra, "$0.00")
+        XCTAssertNil(r.credits)
+        XCTAssertFalse(r.extraSpending)
     }
 
     func testGatewayBalanceRendersAsTheCreditsRow() {
