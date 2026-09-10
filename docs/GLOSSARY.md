@@ -173,7 +173,8 @@ plan-window analogue, and a per-minute token bucket is not one.
 A persisted `rate_limits` object the Codex CLI writes into `~/.codex/logs_2.sqlite`. AccountTray
 reads the newest such row read-only + `immutable=1` so it never locks the running CLI's DB, and
 costs no quota. See also
-[live usage fallback](#live-usage-fallback).
+[live usage fallback](#live-usage-fallback). (Nothing to do with the
+[snapshot release](#snapshot-release), which is a build channel.)
 [`Sources/AccountTrayCore/CodexUsageStore.swift`](../Sources/AccountTrayCore/CodexUsageStore.swift),
 [`parsers/CodexRateLimitParser.swift`](../Sources/AccountTrayCore/parsers/CodexRateLimitParser.swift)
 
@@ -700,18 +701,44 @@ The three headline numbers at the top of the usage window: TOKENS, COST, MODEL T
 
 ### version
 
-A single integer in the `VERSION` file, stamped into both `CFBundleShortVersionString` and
-`CFBundleVersion` at bundle time. Bump it in the same change as any non-minor code change.
+A single integer in the `VERSION` file. It is always stamped into
+`CFBundleShortVersionString`; `CFBundleVersion` takes it too unless `BUILD_ID` overrides it (a
+[snapshot release](#snapshot-release) passes `<VERSION>.<commit count>`). Bump `VERSION` in the same
+change as any non-minor code change.
 [`VERSION`](../VERSION), [`packaging/bundle.sh`](../packaging/bundle.sh)
+
+### build id
+
+`CFBundleVersion`. macOS requires a period-separated list of integers, which is why a snapshot build
+is `4.318` (VERSION plus `git rev-list --count HEAD`, i.e. every commit reachable from the pushed
+commit, merged side branches included — monotonic across a VERSION bump) and not `4+g2ed4ef6`. The
+sha is carried separately in `ATSnapshotCommit`, and the two are joined again for display by
+`AccountTrayCore.displayVersion` — Settings reads `AccountTray v4 (snapshot 2ed4ef6)`, versus a bare
+`AccountTray v4` for a versioned build.
+[`packaging/bundle.sh`](../packaging/bundle.sh),
+[`Sources/AccountTrayCore/Version.swift`](../Sources/AccountTrayCore/Version.swift)
 
 ### versioned release
 
 On a green push to `main`, CI cuts `v<VERSION>` through the Forgejo releases API **only if that tag
-is not published yet**; docs/CI-only commits therefore release nothing. There is no separate
-"snapshot" or nightly release channel — an unreleased local build is just `./packaging/bundle.sh`
-output, ad-hoc signed and unversioned beyond the `VERSION` stamp. (In this codebase "snapshot"
-otherwise means the [Codex rate-limit snapshot](#snapshot-codex).)
+is not published yet**; docs/CI-only commits therefore release nothing. `workflow_dispatch` on
+`main` re-runs the same job by hand. This is the stable channel: it is not a pre-release, so it is
+what `GET /releases/latest` resolves to.
 [`.forgejo/workflows/ci.yml`](../.forgejo/workflows/ci.yml)
+
+### snapshot release
+
+The rolling pre-release channel: one release on the fixed `snapshot` tag, deleted and re-created on
+the pushed commit by every green push to `main`. Assets are named without a version
+(`AccountTray-snapshot.zip`, `AccountTray-snapshot.dmg`, and a `snapshot.json` sidecar carrying the
+[build id](#build-id), commit and sha256s) so
+`https://github.com/artmsh/accounttray/releases/download/snapshot/<name>` stays valid across every
+re-publish — that URL resolves by (tag, asset name), unlike `/attachments/<uuid>` or anything built
+from a release id, both of which are minted fresh each time. It is flagged `prerelease`, which is
+what keeps it out of `GET /releases/latest`. Moving the tag requires deleting the release *and then*
+the git tag: the releases API never deletes a tag, and creating a release over an existing tag
+silently leaves the ref where it was. (Unrelated to the [Codex rate-limit snapshot](#snapshot-codex).)
+[`.forgejo/workflows/snapshot.yml`](../.forgejo/workflows/snapshot.yml)
 
 ### ad-hoc signed
 
