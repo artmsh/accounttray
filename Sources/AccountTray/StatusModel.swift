@@ -72,8 +72,15 @@ final class StatusModel: ObservableObject {
 
     /// Add an account (if not already present), persist, and reload usage. Centralizes the
     /// mutate→persist→refresh sequence so callers can't drift on the persist/refresh policy.
+    /// An account is identified by its `poolKey` (provider + email), because that is what the
+    /// credential is stored under. Matching on the whole struct instead let the same address in
+    /// twice under two labels, sharing one credential slot — so signing out of one row deleted the
+    /// other's credential. Re-adding a known address updates its label in place rather than
+    /// creating a second row.
     func addAccount(_ a: Account) {
-        if !config.accounts.contains(a) {
+        if let i = config.accounts.firstIndex(where: { $0.poolKey == a.poolKey }) {
+            if config.accounts[i] != a { config.accounts[i] = a; persist() }
+        } else {
             config.accounts.append(a)
             persist()
         }

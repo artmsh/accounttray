@@ -138,3 +138,38 @@ final class SignOutConfirmTests: XCTestCase {
         XCTAssertNotNil(pool.load(for: a))
     }
 }
+
+/// The pool is keyed by provider+email, so the account list must be too — otherwise the same
+/// address can sit in the list twice under two labels, sharing one credential slot, and signing
+/// out of one row deletes the other's credential.
+@MainActor
+final class AccountIdentityTests: XCTestCase {
+    func testReAddingTheSameAddressUpdatesTheRowInsteadOfDuplicatingIt() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("identity-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = InMemorySecretStore()
+        let model = StatusModel(secretStore: store, configURL: url,
+                                providers: [:], nativeStore: store)
+
+        model.addAccount(Account(provider: .openrouter, email: "ops@example.com", label: "old"))
+        model.addAccount(Account(provider: .openrouter, email: "ops@example.com", label: "new"))
+
+        XCTAssertEqual(model.config.accounts.count, 1)
+        XCTAssertEqual(model.config.accounts.first?.label, "new")
+    }
+
+    func testTheSameEmailUnderADifferentProviderIsADistinctAccount() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("identity-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = InMemorySecretStore()
+        let model = StatusModel(secretStore: store, configURL: url,
+                                providers: [:], nativeStore: store)
+
+        model.addAccount(Account(provider: .openrouter, email: "same@example.com"))
+        model.addAccount(Account(provider: .anthropicAPI, email: "same@example.com"))
+
+        XCTAssertEqual(model.config.accounts.count, 2)
+    }
+}
