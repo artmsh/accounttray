@@ -188,20 +188,29 @@ struct MenuView: View {
         onOpenPanel(mode)
     }
 
+    /// Where "Manage plan" goes: the page the row is reporting on, never the account root. Static
+    /// and exhaustive so a newly added provider cannot quietly ship without one.
+    static func manageURL(_ provider: ProviderID) -> URL? {
+        switch provider {
+        case .claude:   return URL(string: "https://claude.ai/settings/usage")
+        case .codex:    return URL(string: "https://platform.openai.com/usage")
+        case .gemini:   return URL(string: "https://aistudio.google.com/usage")
+        case .deepseek: return URL(string: "https://platform.deepseek.com/usage")
+        case .anthropicAPI: return URL(string: "https://console.anthropic.com/settings/usage")
+        case .openaiAPI: return URL(string: "https://platform.openai.com/usage")
+        case .openrouter: return URL(string: "https://openrouter.ai/credits")
+        // The AI Gateway tab, whose top of page is the credit balance and recent spend this row
+        // shows. It is team-scoped and the team slug is not something the app knows, so this is
+        // Vercel's own `/d?to=` resolver, taken verbatim from the docs page that documents the
+        // reading (docs/ai-gateway/observability-and-spend/usage, "In the dashboard"): the `[team]`
+        // and `~` segments are placeholders Vercel fills in for whoever is signed in.
+        case .vercelAIGateway:
+            return URL(string: "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway&title=Go+to+AI+Gateway")
+        }
+    }
+
     private func openManage(_ provider: ProviderID) {
-        let url: URL? = {
-            switch provider {
-            case .claude:   return URL(string: "https://claude.ai/settings/usage")
-            case .codex:    return URL(string: "https://platform.openai.com/usage")
-            case .gemini:   return URL(string: "https://aistudio.google.com/usage")
-            case .deepseek: return URL(string: "https://platform.deepseek.com/usage")
-            case .anthropicAPI: return URL(string: "https://console.anthropic.com/settings/usage")
-            case .openaiAPI: return URL(string: "https://platform.openai.com/usage")
-            case .openrouter: return URL(string: "https://openrouter.ai/credits")
-            case .vercelAIGateway: return URL(string: "https://vercel.com/dashboard")
-            }
-        }()
-        if let url { NSWorkspace.shared.open(url) }
+        if let url = Self.manageURL(provider) { NSWorkspace.shared.open(url) }
     }
 }
 
