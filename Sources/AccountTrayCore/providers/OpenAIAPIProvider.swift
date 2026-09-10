@@ -33,7 +33,9 @@ public struct OpenAIAPIProvider: APIKeyProvider {
         let (data, status) = try await http.send(
             HTTPRequest(method: "GET", url: url, headers: headers(key)))
         if status == 200 {
-            var (amount, currency) = try OpenAICostParser.totalSpend(data)
+            let first = try OpenAICostParser.totalSpend(data)
+            var amount = first.amount
+            let currency = first.currency
             // Belt and braces: if the org's buckets are split further than the day (grouping is
             // server-side), keep following the cursor. Best-effort, for the same reason as
             // Anthropic's — page one already settled that this key may read costs.
@@ -45,9 +47,12 @@ public struct OpenAIAPIProvider: APIKeyProvider {
                           HTTPRequest(method: "GET", url: next, headers: headers(key))),
                       moreStatus == 200,
                       let page = try? OpenAICostParser.totalSpend(more) else { break }
+                // Same guard as Anthropic's: a cursor that does not advance means the body is a
+                // repeat, and adding it again would over-report.
+                let advanced = OpenAICostParser.nextPage(more)
+                if advanced == token { break }
                 amount += page.amount
-                currency = page.currency
-                cursor = OpenAICostParser.nextPage(more)
+                cursor = advanced
                 pages += 1
             }
             let limit = await spendLimit(key)

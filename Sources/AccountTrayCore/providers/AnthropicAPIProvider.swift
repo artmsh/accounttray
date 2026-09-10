@@ -40,7 +40,11 @@ public struct AnthropicAPIProvider: APIKeyProvider {
         let (data, status) = try await http.send(
             HTTPRequest(method: "GET", url: url, headers: headers(key)))
         if status == 200 {
-            var (amount, currency) = try AnthropicCostReportParser.totalSpend(data)
+            // Page one's currency is the authoritative one: a later page may carry no results at
+            // all, and reading the parser's default off it would silently relabel the figure.
+            let first = try AnthropicCostReportParser.totalSpend(data)
+            var amount = first.amount
+            let currency = first.currency
             // A month can span more buckets than one page holds, and a first-page-only sum is a
             // wrong number that looks right. Later pages are best-effort: whatever goes wrong on
             // page two, the key has already proved it is admin-class, so the answer is a slightly
@@ -53,9 +57,13 @@ public struct AnthropicAPIProvider: APIKeyProvider {
                           HTTPRequest(method: "GET", url: next, headers: headers(key))),
                       moreStatus == 200,
                       let page = try? AnthropicCostReportParser.totalSpend(more) else { break }
+                // A server that ignores an unknown `page` param answers with page one again, for
+                // ever. Summing that would inflate the figure — worse than the truncation the loop
+                // exists to fix — so an unadvanced cursor ends the loop before it accumulates.
+                let advanced = AnthropicCostReportParser.nextPage(more)
+                if advanced == token { break }
                 amount += page.amount
-                currency = page.currency
-                cursor = AnthropicCostReportParser.nextPage(more)
+                cursor = advanced
                 pages += 1
             }
             return UsageReport(extra: ExtraUsage(

@@ -73,6 +73,19 @@ private let anthropicModelsURL = "https://api.anthropic.com/v1/models?limit=1"
     #expect(report.extra?.usedCredits == 15.00)
 }
 
+@Test func anthropicStopsWhenTheCursorDoesNotAdvance() async throws {
+    // `page` is documented for OpenAI's costs endpoint; for Anthropic only the response cursor is.
+    // If the param name is wrong the server may ignore it and hand back page one for ever — so an
+    // unadvanced cursor must end the loop, not multiply the month's spend by twelve.
+    let http = StubHTTPClient()
+    http.responses[anthropicCostURL] = .init(status: 200, body: Data(Fixtures.anthropicCostReportPage1.utf8))
+    http.responses[anthropicCostURL + "&page=page_MjAyNS0wNS0xNFQwMDowMDowMFo%3D"] =
+        .init(status: 200, body: Data(Fixtures.anthropicCostReportPage1.utf8))
+    let p = AnthropicAPIProvider(http: http, now: { fixedNow })
+    let report = try await p.fetchUsage(key, account: Account(provider: .anthropicAPI, email: "work"))
+    #expect(report.extra?.usedCredits == 10.00)
+}
+
 @Test func anthropicKeepsThePartialTotalWhenAlaterPageFails() async throws {
     // The key already proved it is admin-class on page one. A failure after that is a short total,
     // never the "needs an admin API key" sentence.

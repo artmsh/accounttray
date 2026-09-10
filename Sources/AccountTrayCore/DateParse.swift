@@ -23,7 +23,7 @@ public enum DateParse {
 /// UTC, always: both admin cost APIs bucket by UTC day, so asking in local time would clip or
 /// double-count the edge day depending on where the laptop is.
 public enum MonthToDate {
-    nonisolated(unsafe) private static let utc: Calendar = {
+    private static let utc: Calendar = {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "UTC")!
         return c
