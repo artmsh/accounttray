@@ -54,7 +54,7 @@ import Foundation
 @Test func openRouterKeyReadsCapUsageAndKind() throws {
     let info = try OpenRouterKeyParser.parseKey(Data(Fixtures.openrouterKey.utf8))
     #expect(info.limit == 50)
-    #expect(info.limitRemaining == 37.5)
+    #expect(info.limitRemaining == 30)
     #expect(info.limitReset == "monthly")
     #expect(info.usageMonthly == 12.5)
     #expect(info.usage == 41.25)

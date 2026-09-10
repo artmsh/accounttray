@@ -192,8 +192,11 @@ private let orCreditsURL = "https://openrouter.ai/api/v1/credits"
     // No /credits stub: an inference key must not even ask for it.
     let p = OpenRouterProvider(http: http)
     let report = try await p.fetchUsage(key, account: Account(provider: .openrouter, email: "work"))
-    #expect(report.extra?.usedCredits == 12.5)
+    // The cap line reads the cap's own consumption (50 - 30), not the calendar month's 12.5:
+    // one meter, one accumulator.
+    #expect(report.extra?.usedCredits == 20)
     #expect(report.extra?.monthlyLimit == 50)     // the key's own cap, which refills monthly
+    #expect(report.extra?.label == "Key cap · month")
     #expect(report.balance.isEmpty)
     #expect(report.unavailable == [UsageUnavailable(.balance, .requiresManagementKey)])
     #expect(report.unavailable.first?.message == "Balance needs a management key")
@@ -207,8 +210,10 @@ private let orCreditsURL = "https://openrouter.ai/api/v1/credits"
     http.responses[orKeyURL] = .init(status: 200, body: Data(daily.utf8))
     let report = try await OpenRouterProvider(http: http)
         .fetchUsage(key, account: Account(provider: .openrouter, email: "work"))
+    // No monthly ceiling to read against, so the line falls back to the month's own spend.
     #expect(report.extra?.usedCredits == 12.5)
     #expect(report.extra?.monthlyLimit == nil)
+    #expect(report.extra?.label == "Spend · month")
 }
 
 @Test func openRouterManagementKeyReportsTheAccountBalance() async throws {

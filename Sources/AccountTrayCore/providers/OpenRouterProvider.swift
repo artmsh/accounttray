@@ -28,12 +28,20 @@ public struct OpenRouterProvider: APIKeyProvider {
         guard case let .apiKey(key) = cred else { return UsageReport() }
         let info = try await keyInfo(key)
 
-        // `limit` is THIS KEY's spending cap, not the account's money, and `limit_reset` says how
-        // often it refills. Only a monthly cadence belongs next to a month's spend; a daily cap
-        // beside a monthly figure would read as a limit already blown through.
-        let monthlyCap = info.limitReset?.lowercased() == "monthly" ? info.limit : nil
-        let extra = ExtraUsage(isEnabled: true, usedCredits: info.usageMonthly,
-                               monthlyLimit: monthlyCap, currency: "USD", label: "Spend · month")
+        // `limit`/`limit_remaining` meter THIS KEY's spending cap; `usage_monthly` meters the
+        // calendar month. They are different accumulators, so they must never share one "x / y"
+        // line — the cap's own consumption is `limit - limit_remaining`, and only a cap that
+        // refills monthly can carry a monthly caption. An uncapped key has no ceiling to read
+        // against, so it reports the month's spend alone.
+        let extra: ExtraUsage
+        if info.limitReset?.lowercased() == "monthly", let limit = info.limit {
+            let spentAgainstCap = info.limitRemaining.map { max(limit - $0, 0) } ?? info.usageMonthly
+            extra = ExtraUsage(isEnabled: true, usedCredits: spentAgainstCap, monthlyLimit: limit,
+                               currency: "USD", label: "Key cap · month")
+        } else {
+            extra = ExtraUsage(isEnabled: true, usedCredits: info.usageMonthly, monthlyLimit: nil,
+                               currency: "USD", label: "Spend · month")
+        }
 
         var balance: [BalanceLine] = []
         var unavailable: [UsageUnavailable] = []

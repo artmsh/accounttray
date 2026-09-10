@@ -179,7 +179,7 @@ enum Fixtures {
 
     // OpenRouter GET /api/v1/key — an ordinary inference key with a monthly cap.
     static let openrouterKey = #"""
-    {"data":{"label":"work key","limit":50,"limit_reset":"monthly","limit_remaining":37.5,
+    {"data":{"label":"work key","limit":50,"limit_reset":"monthly","limit_remaining":30,
              "include_byok_in_limit":false,"usage":41.25,"usage_daily":1.5,"usage_weekly":7.25,
              "usage_monthly":12.5,"byok_usage":0,"byok_usage_daily":0,"byok_usage_weekly":0,
              "byok_usage_monthly":0,"is_free_tier":false,"is_management_key":false,
