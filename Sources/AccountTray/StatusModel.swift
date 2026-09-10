@@ -27,7 +27,10 @@ final class StatusModel: ObservableObject {
     private var toastTask: Task<Void, Never>?
     private var prevUsed: [String: Double] = [:]  // "poolKey|window" → usedPercent, for reset detection
 
-    private let pool = KeychainPool(store: AppEnv.secretStore)
+    /// Injected so tests can drive the real model over an in-memory store and a throwaway file
+    /// instead of the user's own Keychain/vault and `~/.config/account-tray/config.json`.
+    private let pool: KeychainPool
+    private let configURL: URL
     private let writer = ActiveAccountWriter(secretStore: AppEnv.nativeStore)
     private let alertCoordinator = AlertCoordinator(delivery: SystemNotificationDelivery.shared)
     private var timer: Timer?
@@ -35,8 +38,13 @@ final class StatusModel: ObservableObject {
     private lazy var providers: [ProviderID: any Provider] = ProviderRegistry.all()
     private lazy var detector = ActiveDetector(pool: pool, nativeStore: AppEnv.nativeStore)
 
+    init(secretStore: SecretStore = AppEnv.secretStore, configURL: URL = AppEnv.configURL) {
+        self.pool = KeychainPool(store: secretStore)
+        self.configURL = configURL
+    }
+
     func start() {
-        config = (try? AppConfig.load(from: AppEnv.configURL)) ?? AppConfig()
+        config = (try? AppConfig.load(from: configURL)) ?? AppConfig()
         AppEnv.migrateToVaultIfNeeded(accounts: config.accounts)
         scheduleTimer()
         Task { await refresh() }
@@ -44,7 +52,7 @@ final class StatusModel: ObservableObject {
 
     /// Persist config to the active location (real path, or the throwaway file under --uitesting).
     func persist() {
-        do { try config.save(to: AppEnv.configURL) }
+        do { try config.save(to: configURL) }
         catch { NSLog("config save failed: %@", String(describing: error)) }
     }
 
@@ -58,9 +66,24 @@ final class StatusModel: ObservableObject {
         Task { await refresh() }
     }
 
-    /// Remove an account, persist, and reload usage.
+    /// Remove an account, drop its stored credential, persist, and reload usage.
+    ///
+    /// Signing out has to take the credential with it: leaving it behind means an account the user
+    /// removed from the UI still has a live OAuth token or API key sitting in the pool, and adding
+    /// the same address back would silently resurrect the old secret instead of asking for a new
+    /// one. `KeychainPool.delete` is scoped to the app's own service (`dev.corevector.accounttray`)
+    /// and this account's `poolKey`, so it can only ever remove AccountTray's copy — the provider's
+    /// own item (the Claude CLI's "Claude Code-credentials", Codex's auth.json) lives behind
+    /// `AppEnv.nativeStore` and is untouched. When a vault is configured the pool *is* the vault,
+    /// so this deletes there; a pre-vault keychain copy left behind by `migrateToVaultIfNeeded` is
+    /// deliberately not chased, for the same reason the migration does not remove it.
+    ///
+    /// A store that refuses the delete must not strand the account in the list: the row is removed
+    /// either way and the failure is logged.
     func removeAccount(_ a: Account) {
         config.accounts.removeAll { $0 == a }
+        do { try pool.delete(a) }
+        catch { NSLog("sign out: could not delete credential for %@: %@", a.poolKey, String(describing: error)) }
         persist()
         Task { await refresh() }
     }
