@@ -641,9 +641,24 @@ is right against it. A window that looks alarming in the menu bar has to look al
 popover is opened to find out why. `RowVM.h5elapsed` / `.weekElapsed` carry the mark; Gemini's
 rolling buckets report no window length, so they pass nil and stay the plain two-part meter.
 
+### Extra-usage line
+
+The detail footer reads extra usage as spend *against a ceiling* — "Extra **$3.20** / $50.00" — so
+the row shows up the moment an account enables it, at $0.00, rather than only once money has been
+spent. Both figures come from `Tray.money`, and both runs are 10.5 pt monospaced: the spend carries
+`Tokens.amber` at bold, the ceiling stays regular in `Tokens.text2`. Hierarchy comes from weight and
+colour, never from a font-family change — a proportional number beside a mono one reads as a glyph
+bug. No proximity tint: `Tray.status` would recolour the spend away from amber, and the ceiling is a
+billing cap, not a quota window. When the provider reports no `monthly_limit` the line falls back to
+the spend alone, and a zero spend with no ceiling shows nothing. The footer's actions are
+`.fixedSize()`, so the longer line squeezes the spacer rather than wrapping "Manage plan".
+
 ### Reviewing it
 
-`GLYPH_OUT=<dir> swift test --filter StatusBarGlyphTests` writes the states × both appearances at
+`METER_OUT=<dir> swift test --filter MeterBarTests` writes both the meter sheet and the detail
+footer's extra-usage states (disabled / zero spend / with limit / near limit / no limit) at the real
+popover width, in both appearances — the popover is transient, and no live account sits in the
+enabled-but-unspent state on demand. `GLYPH_OUT=<dir> swift test --filter StatusBarGlyphTests` writes the states × both appearances at
 8×; `GLYPH_CASES="live=11,0.31"` renders specific readings instead. The status item can be parked
 where the menu bar has no room for it — under the notch, or behind the frontmost app's menu titles
 — and is then not screenshottable at all, so the PNG sheet is the only reliable look at it.

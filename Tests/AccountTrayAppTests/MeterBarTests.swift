@@ -45,4 +45,63 @@ final class MeterBarTests: XCTestCase {
                 .appendingPathComponent("meters-\(scheme == .dark ? "dark" : "light").png"))
         }
     }
+
+    /// Same idea for the detail footer's extra-usage line: the popover is transient, and the state
+    /// worth looking at (enabled, nothing spent yet) is one no live account is reliably in.
+    /// Off by default — set `METER_OUT` to a directory.
+    func testWriteExtraUsageFooterSheetForVisualReview() throws {
+        guard let dir = ProcessInfo.processInfo.environment["METER_OUT"] else {
+            throw XCTSkip("set METER_OUT=<dir> to render the extra-usage footer sheet")
+        }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let windows = [Window(label: "5-hour", usedPercent: 32, resetsAt: nil),
+                       Window(label: "weekly", usedPercent: 61, resetsAt: nil)]
+        func enabled(_ used: Double?, _ limit: Double?) -> ExtraUsage {
+            ExtraUsage(isEnabled: true, usedCredits: used, monthlyLimit: limit, currency: "USD")
+        }
+        // The footer renders under every `RowVM.Kind`, so the widest line (spend + limit) is shown
+        // against the balance and bucket layouts too — those are where the actions have the least
+        // room left.
+        let cases: [(String, UsageReport)] = [
+            ("disabled", UsageReport(plan: "Max", windows: windows,
+                                     extra: ExtraUsage(isEnabled: false, usedCredits: 3.2,
+                                                       monthlyLimit: 50, currency: "USD"))),
+            ("enabled-zero-spend", UsageReport(plan: "Max", windows: windows, extra: enabled(0, 50))),
+            ("enabled-with-limit", UsageReport(plan: "Max", windows: windows, extra: enabled(3.2, 50))),
+            ("enabled-near-limit", UsageReport(plan: "Max", windows: windows, extra: enabled(47.5, 50))),
+            ("enabled-no-limit", UsageReport(plan: "Max", windows: windows, extra: enabled(3.2, nil))),
+            ("balance+limit", UsageReport(plan: "Pay as you go", extra: enabled(3.2, 50),
+                                          balance: [BalanceLine(currency: "USD", total: 12.4,
+                                                                granted: 10, toppedUp: 2.4)])),
+            ("buckets+limit", UsageReport(
+                plan: "Free", buckets: [Bucket(model: "gemini-2.5-pro", remainingFraction: 0.42,
+                                               resetsAt: nil, tokenType: nil)],
+                extra: enabled(3.2, 50),
+                staticLimits: [StaticLimit(model: "project-wide", rpm: 60, rpd: 1_000)])),
+        ]
+        for scheme in [ColorScheme.dark, .light] {
+            let sheet = VStack(alignment: .leading, spacing: 8) {
+                ForEach(cases, id: \.0) { name, report in
+                    Text(name).font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Tokens(scheme).text2)
+                    AccountDetail(vm: RowVM(
+                        account: Account(provider: .claude, email: "a@example.com"),
+                        result: .success(report)))
+                        .frame(width: Tray.popWidth)
+                }
+            }
+            .padding(12)
+            .background(scheme == .dark ? Color(hex: 0x1C1C1E) : Color(hex: 0xF2F2F4))
+            .environment(\.colorScheme, scheme)
+
+            let renderer = ImageRenderer(content: sheet)
+            renderer.scale = 3
+            let img = try XCTUnwrap(renderer.nsImage)
+            let tiff = try XCTUnwrap(img.tiffRepresentation)
+            let rep = try XCTUnwrap(NSBitmapImageRep(data: tiff))
+            let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+            try png.write(to: URL(fileURLWithPath: dir)
+                .appendingPathComponent("extra-\(scheme == .dark ? "dark" : "light").png"))
+        }
+    }
 }

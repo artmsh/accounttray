@@ -306,13 +306,23 @@ struct AccountDetail: View {
         HStack(spacing: 10) {
             if let extra = vm.extra {
                 HStack(spacing: 4) {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(t.amber)
+                    // The alert glyph marks money actually being spent. An account that has
+                    // merely switched extra usage on, and spent nothing, is not a warning —
+                    // it still shows "$0.00 / $50.00", just without the alarm beside it.
+                    if vm.extraSpending {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .font(.system(size: 10))
+                            .foregroundStyle(t.amber)
+                    }
+                    // The limit run stays monospaced at the same size — a proportional number
+                    // beside a mono one reads as a glyph bug, not as hierarchy. Secondary comes
+                    // from weight and `text2`, the way the static-limit rows above do it.
                     (Text("Extra ")
                         + Text(extra)
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(t.amber))
+                            .foregroundColor(t.amber)
+                        + Text(vm.extraLimit.map { " / \($0)" } ?? "")
+                            .font(.system(size: 10.5, design: .monospaced)))
                         .font(.system(size: 10.5))
                         .foregroundStyle(t.text2)
                 }
@@ -341,6 +351,10 @@ struct AccountDetail: View {
                 }
                 .buttonStyle(.plain)
             }
+            // The actions keep their intrinsic width: the spend line grew a "/ limit" run, and
+            // without this the extra glyphs are taken out of "Manage plan", which then wraps to
+            // two lines. A button label that wraps reads as a broken control.
+            .fixedSize()
         }
         .padding(.init(top: 5, leading: 14, bottom: 2, trailing: 14))
     }
