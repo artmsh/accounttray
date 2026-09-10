@@ -47,3 +47,53 @@ import Foundation
     #expect(AppConfig.clampedInterval(1e30) == AppConfig.refreshIntervalRange.upperBound)
     #expect(AppConfig.clampedInterval(120.4) == 120)
 }
+
+// MARK: - Downgrade (a snapshot channel rolls back as well as forward)
+
+/// A config written by a newer build names a provider this one has never heard of. Before, the
+/// whole `[Account]` decode failed, `load` threw, `start()` fell back to an empty AppConfig and the
+/// next `persist()` wrote the user's account list away.
+@Test func unknownProviderIsSkippedAndTheRestSurvive() throws {
+    let json = #"""
+    {"refreshIntervalSec":300,"alertsEnabled":true,"accounts":[
+      {"provider":"claude","email":"a@b.com","label":"personal"},
+      {"provider":"quasar-api","email":"ops@b.com","someNewField":42},
+      {"provider":"codex","email":"c@d.com"}
+    ]}
+    """#
+    let cfg = try JSONDecoder().decode(AppConfig.self, from: Data(json.utf8))
+    #expect(cfg.accounts.map(\.email) == ["a@b.com", "c@d.com"])
+    #expect(cfg.accounts.map(\.provider) == [.claude, .codex])
+    #expect(cfg.unreadableAccounts.count == 1)
+}
+
+/// And the entry the build cannot read is written back, fields and all — otherwise the downgrade
+/// deletes a working account from the file the moment anything touches settings.
+@Test func unknownProviderSurvivesALoadSaveRoundTrip() throws {
+    let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("cfg-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let json = #"""
+    {"refreshIntervalSec":300,"alertsEnabled":true,"accounts":[
+      {"provider":"claude","email":"a@b.com"},
+      {"provider":"quasar-api","email":"ops@b.com","someNewField":42}
+    ]}
+    """#
+    try Data(json.utf8).write(to: tmp)
+
+    var cfg = try AppConfig.load(from: tmp)
+    cfg.accounts.append(Account(provider: .codex, email: "c@d.com"))   // an ordinary edit + persist
+    try cfg.save(to: tmp)
+
+    let obj = try JSONSerialization.jsonObject(with: Data(contentsOf: tmp)) as? [String: Any]
+    let accounts = try #require(obj?["accounts"] as? [[String: Any]])
+    #expect(accounts.count == 3)
+    let preserved = try #require(accounts.first { $0["provider"] as? String == "quasar-api" })
+    #expect(preserved["email"] as? String == "ops@b.com")
+    #expect(preserved["someNewField"] as? Int == 42)   // carried verbatim, not re-derived
+
+    // Re-reading gives the same two readable accounts, in order, with the unknown one still aside.
+    let again = try AppConfig.load(from: tmp)
+    #expect(again.accounts.map(\.email) == ["a@b.com", "c@d.com"])
+    #expect(again.unreadableAccounts.count == 1)
+}
