@@ -673,14 +673,22 @@ colour and only that — money spent through an API key is the point of the key,
 alarming about, and a row that cries wolf at ordinary spend teaches the eye to ignore the one row
 that means it. So the figure is bold in `Tokens.text`, `Tokens.green` stays the balance's, and the
 warning glyph is suppressed. Collapsed, the same reading appears as the row's single monospaced
-line, in the shape DeepSeek's "credits … · pay-as-you-go" line already established.
+line, in the shape DeepSeek's "credits … · pay-as-you-go" line already established — but only for a
+row that has no balance to lead with. A provider that reports both (Vercel AI Gateway always, an
+OpenRouter management key) collapses to the *balance* line: it is the more actionable headline, and
+"pay-as-you-go" already says there is metered spend behind it. The spend figure is then in the
+expanded panel only, directly under the balance.
 
 ### The unavailable line
 
 A credential that is valid but not *entitled* to a reading — an ordinary Anthropic or OpenAI key,
 which cannot see spend; an OpenRouter inference key, which cannot see the balance — prints one quiet
-sentence in `Tokens.text2` where the meters would be ("Usage needs an admin API key"), and repeats it
-in the expanded panel under a `key` glyph in `Tokens.text3`. Deliberately the least conspicuous line
+sentence in `Tokens.text2` where the meters would be ("Usage needs an admin API key"). It is printed
+**once**: when the collapsed line is already carrying that sentence, the expanded panel drops it
+rather than saying the same thing twice in one row, so an ordinary Anthropic key's panel is just the
+footer. The panel's `key`-glyph note in `Tokens.text3` is for the rows whose collapsed line is
+showing something else — a `.spend` or `.balance` row that also has a sentence to make, such as an
+OpenRouter inference key with spend on it. Deliberately the least conspicuous line
 in the row: nothing is broken, nothing will change until the user swaps the key, and it must not be
 mistaken for the amber `.failed` row ("unavailable — re-login"), which asks for action of a kind this
 one does not.
