@@ -759,24 +759,16 @@ never touches the real Keychain, the real config, or the provider-native locatio
 
 Where these disagree, the code is what ships.
 
-1. **The menu-bar glance is bars, not text.** README ("The menu-bar glance shows the active Claude
-   account's 5-hour remaining as `% · countdown`") predates the bar gauge. The status button is now
-   image-only: one row per provider, mark + bar, and the textual reading (`15%[+5]`, which is spend
-   plus a *pace bracket*, not a countdown) moved to the tooltip and accessibility label.
-   [`AppDelegate.updateButton`](../Sources/AccountTray/AppDelegate.swift),
-   [`StatusBarGlyph.swift`](../Sources/AccountTray/StatusBarGlyph.swift),
-   [`GlanceFormat.swift`](../Sources/AccountTrayCore/GlanceFormat.swift)
-
-2. **"1w" is a UI label; the parsers say "7d".** README's provider table says "5h / 1w windows"; the
+1. **"1w" is a UI label; the parsers say "7d".** README's provider table says "5h / 1w windows"; the
 `Window.label` values produced are `"5h"` and `"7d"`, and only the compact row prints "1w".
 [`parsers/ClaudeUsageParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeUsageParser.swift),
 [`CompactAccountRow.swift`](../Sources/AccountTray/CompactAccountRow.swift)
 
-3. **"Credentials live in the macOS Keychain pool" is the default, not the whole story.** With
+2. **"Credentials live in the macOS Keychain pool" is the default, not the whole story.** With
 `vault.json` present, the app pool lives in the vault and the keychain is used only for
 provider-native items. [`AppEnv.secretStore`](../Sources/AccountTray/AppEnv.swift)
 
-4. **`Provider.currentActiveEmail()` is not what detects the active account.**
+3. **`Provider.currentActiveEmail()` is not what detects the active account.**
 `ClaudeProvider.currentActiveEmail()` returns the sentinel string `"active"` rather than an email.
 Active-account detection goes through [`ActiveDetector`](#active-account) instead; the protocol
 method has no call site outside the implementations themselves (`grep -rn currentActiveEmail Sources
