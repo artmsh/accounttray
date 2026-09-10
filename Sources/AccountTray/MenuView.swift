@@ -68,6 +68,11 @@ struct MenuView: View {
                     target: target,
                     onCancel: { model.cancelSwitch() },
                     onConfirm: { model.confirmSwitch() })
+            } else if let target = model.signOutTarget {
+                SignOutConfirmOverlay(
+                    target: target,
+                    onCancel: { model.cancelSignOut() },
+                    onConfirm: { model.confirmSignOut() })
             }
         }
         .frame(width: Tray.popWidth, height: kHeaderH + scrollH)
@@ -82,6 +87,7 @@ struct MenuView: View {
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: model.toast)
         .animation(.easeOut(duration: 0.16), value: model.confirmTarget)
+        .animation(.easeOut(duration: 0.16), value: model.signOutTarget)
         .background(WindowHeightSetter(width: Tray.popWidth, height: kHeaderH + scrollH))
     }
 
@@ -128,7 +134,7 @@ struct MenuView: View {
                             onToggle: { model.toggleExpand(a) },
                             onUse: { model.requestSwitch(a) },
                             onManage: { openManage(a.provider) },
-                            onSignOut: { model.removeAccount(a) })
+                            onSignOut: { model.requestSignOut(a) })
                     }
                     if gi < present.count - 1 {
                         Rectangle().fill(t.hair).frame(height: 0.5).padding(.vertical, 4)

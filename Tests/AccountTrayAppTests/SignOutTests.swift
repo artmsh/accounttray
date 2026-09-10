@@ -76,3 +76,65 @@ final class SignOutTests: XCTestCase {
         XCTAssertNil(pool.load(for: acct))
     }
 }
+
+/// Sign-out deletes the credential, so both entry points ask first. These pin the request →
+/// confirm/cancel state machine; the overlay itself is view code the popover renders from it.
+@MainActor
+final class SignOutConfirmTests: XCTestCase {
+    private var configURL: URL!
+
+    override func setUp() {
+        super.setUp()
+        configURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("signout-confirm-\(UUID().uuidString).json")
+    }
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: configURL)
+        super.tearDown()
+    }
+
+    private func fixture() throws -> (StatusModel, KeychainPool, Account) {
+        let store = InMemorySecretStore()
+        let pool = KeychainPool(store: store)
+        let a = Account(provider: .openrouter, email: "ops@example.com")
+        try pool.save(.apiKey("or-secret"), for: a)
+        let model = StatusModel(secretStore: store, configURL: configURL,
+                                providers: [:], nativeStore: store)
+        model.config.accounts = [a]
+        return (model, pool, a)
+    }
+
+    func testRequestingSignOutRemovesNothingYet() throws {
+        let (model, pool, a) = try fixture()
+        model.requestSignOut(a)
+        XCTAssertEqual(model.signOutTarget, a)
+        XCTAssertEqual(model.config.accounts, [a])
+        XCTAssertNotNil(pool.load(for: a))
+    }
+
+    func testCancellingLeavesTheCredentialInPlace() throws {
+        let (model, pool, a) = try fixture()
+        model.requestSignOut(a)
+        model.cancelSignOut()
+        XCTAssertNil(model.signOutTarget)
+        XCTAssertEqual(model.config.accounts, [a])
+        XCTAssertNotNil(pool.load(for: a))
+    }
+
+    func testConfirmingRemovesTheAccountAndItsCredential() throws {
+        let (model, pool, a) = try fixture()
+        model.requestSignOut(a)
+        model.confirmSignOut()
+        XCTAssertNil(model.signOutTarget)
+        XCTAssertTrue(model.config.accounts.isEmpty)
+        XCTAssertNil(pool.load(for: a))
+    }
+
+    /// Nothing to confirm must be a no-op, not a crash or a delete of some other row.
+    func testConfirmingWithNoPendingTargetDoesNothing() throws {
+        let (model, pool, a) = try fixture()
+        model.confirmSignOut()
+        XCTAssertEqual(model.config.accounts, [a])
+        XCTAssertNotNil(pool.load(for: a))
+    }
+}

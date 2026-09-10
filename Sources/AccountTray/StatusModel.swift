@@ -13,6 +13,7 @@ final class StatusModel: ObservableObject {
     // ── Compact-panel UI state ───────────────────────────────────────────────
     @Published var expandedKey: String?         // Account.poolKey of the expanded row
     @Published var confirmTarget: Account?       // pending switch confirmation
+    @Published var signOutTarget: Account?       // pending sign-out confirmation
     @Published var toast: ToastModel?
     @Published var windowMode: WindowMode = .settings   // what the real Window shows
 
@@ -93,6 +94,18 @@ final class StatusModel: ObservableObject {
     ///
     /// A store that refuses the delete must not strand the account in the list: the row is removed
     /// either way and the failure is logged.
+    /// Sign-out asks first, for the same reason a switch does: it is not a hide, it deletes the
+    /// credential. An OAuth account costs a full re-login to restore and an API key must be minted
+    /// again at the provider, so a mis-aimed trash icon is not recoverable from inside the app.
+    func requestSignOut(_ a: Account) { signOutTarget = a }
+    func cancelSignOut() { signOutTarget = nil }
+    func confirmSignOut() {
+        guard let a = signOutTarget else { return }
+        signOutTarget = nil
+        removeAccount(a)
+        flash("Signed out \(a.email)", icon: "checkmark", color: .green)
+    }
+
     func removeAccount(_ a: Account) {
         config.accounts.removeAll { $0 == a }
         do { try pool.delete(a) }
