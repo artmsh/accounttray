@@ -645,13 +645,21 @@ rolling buckets report no window length, so they pass nil and stay the plain two
 
 The detail footer reads extra usage as spend *against a ceiling* — "Extra **$3.20** / $50.00" — so
 the row shows up the moment an account enables it, at $0.00, rather than only once money has been
-spent. Both figures come from `Tray.money`, and both runs are 10.5 pt monospaced: the spend carries
+spent. Both figures come from `Tray.money` — comma-grouped and pinned to en_US_POSIX, so the money
+column reads the same on every machine and never swaps its separators — and both runs are 10.5 pt
+monospaced: the spend carries
 `Tokens.amber` at bold, the ceiling stays regular in `Tokens.text2`. Hierarchy comes from weight and
 colour, never from a font-family change — a proportional number beside a mono one reads as a glyph
 bug. No proximity tint: `Tray.status` would recolour the spend away from amber, and the ceiling is a
 billing cap, not a quota window. When the provider reports no `monthly_limit` the line falls back to
 the spend alone, and a zero spend with no ceiling shows nothing. The footer's actions are
-`.fixedSize()`, so the longer line squeezes the spacer rather than wrapping "Manage plan".
+`.fixedSize()`, so the longer line squeezes the spacer rather than wrapping "Manage plan". Past the
+point where the spacer is already at its minimum — four-digit money either side of the slash, which
+grouping the thousands brings closer — the caption and the money run are separate `Text`s so that
+the *caption* is what gives way: it is tail-truncated at low layout priority while the figures stay
+whole and `.fixedSize()`. "Extra" is recoverable from the row and from the amber glyph beside it;
+"$1,23…" is not. Without the split the line wrapped, orphaning the "/" at the end of the first row
+and growing the footer taller than every other account's.
 
 ### The spend line (API keys)
 

@@ -191,20 +191,27 @@ struct CompactAccountRow: View {
                 // Same one-line shape as the balance row above it: what was spent, and the ceiling
                 // when the provider reports one. No alarm colour — metered API spend is the point
                 // of an API key, not an overage.
-                (Text(vm.extraLabel.lowercased() + " ")
-                    + Text(vm.extra ?? "—").fontWeight(.bold).foregroundColor(t.text)
-                    + Text(vm.extraLimit.map { " / \($0)" } ?? ""))
-                    .font(.system(size: 10.5, design: .monospaced))
-                    .foregroundStyle(t.text2)
+                // `.spend` is only chosen when there is a figure to show, so the binding is the
+                // invariant rather than a fallback dash that could never be drawn.
+                if let spent = vm.extra {
+                    (Text(vm.extraLabel.lowercased() + " ")
+                        + Text(spent).fontWeight(.bold).foregroundColor(t.text)
+                        + Text(vm.extraLimit.map { " / \($0)" } ?? ""))
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(t.text2)
+                }
 
             case .unavailable:
                 // A working credential that is not entitled to this reading. Deliberately the
                 // quietest line in the row — `text2`, no icon, no amber — because nothing is wrong.
-                Text(vm.notes.first ?? "usage unavailable for this key")
-                    .font(.system(size: 10.5, design: .monospaced))
-                    .foregroundStyle(t.text2)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                // Same: `.unavailable` is only chosen when there is a note to print.
+                if let note = vm.notes.first {
+                    Text(note)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(t.text2)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
 
             case .loading:
                 ProgressView()
@@ -386,14 +393,34 @@ struct AccountDetail: View {
                     // from weight and `text2`, the way the static-limit rows above do it.
                     // Amber is the overage colour, and only that: an API key's metered spend is
                     // the same line without the alarm, in `text`.
-                    (Text(vm.extraLabel + " ")
-                        + Text(extra)
-                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                            .foregroundColor(vm.extraIsOverage ? t.amber : t.text)
+                    // The caption and the money run are two Texts rather than one concatenation,
+                    // and that split is the whole point. `.fixedSize()` below keeps the actions
+                    // whole and the spacer collapses to its minimum, but past that the line had
+                    // nowhere left to go and wrapped — orphaning the "/" at the end of the first
+                    // row and growing the footer taller than every other account's. Four-digit
+                    // money reaches that point, and grouping the thousands made it longer still.
+                    // So the caption is the part that gives way (tail-truncated, low layout
+                    // priority) and the figures stay whole: "Extra" is recoverable from the row,
+                    // "$1,23…" is not.
+                    Text(vm.extraLabel)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(t.text2)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(0)
+                    // Amber unconditionally: this whole branch is guarded on `extraIsOverage`
+                    // above, and a ternary here would read as if the footer also drew the
+                    // non-overage case — which it does not, and must not.
+                    (Text(extra)
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .foregroundColor(t.amber)
                         + Text(vm.extraLimit.map { " / \($0)" } ?? "")
                             .font(.system(size: 10.5, design: .monospaced)))
                         .font(.system(size: 10.5))
                         .foregroundStyle(t.text2)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .layoutPriority(1)
                 }
             }
 
