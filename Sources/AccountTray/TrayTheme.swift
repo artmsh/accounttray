@@ -286,6 +286,7 @@ struct RowVM {
     // money
     let extra: String?         // "$3.20" overage spent this month
     let extraLimit: String?    // "$50.00" monthly ceiling, when the provider reports one
+    let extraSpending: Bool    // something has actually been spent this month
     let credits: String?       // "$12.40" balance
     let renews: String?        // next billing date
 
@@ -296,13 +297,13 @@ struct RowVM {
             h5remaining = nil; h5reset = nil; h5usedPct = nil; h5elapsed = nil
             weekRemaining = nil; weekReset = nil; weekUsedPct = nil; weekElapsed = nil
             buckets = []; staticLimits = []; extra = nil; extraLimit = nil
-            credits = nil; renews = nil
+            extraSpending = false; credits = nil; renews = nil
         case .failure:
             kind = .failed; plan = nil
             h5remaining = nil; h5reset = nil; h5usedPct = nil; h5elapsed = nil
             weekRemaining = nil; weekReset = nil; weekUsedPct = nil; weekElapsed = nil
             buckets = []; staticLimits = []; extra = nil; extraLimit = nil
-            credits = nil; renews = nil
+            extraSpending = false; credits = nil; renews = nil
         case .success(let r):
             plan = r.plan
             // windows: pick a 5-hour-ish and a weekly-ish, else by order.
@@ -323,6 +324,7 @@ struct RowVM {
             // fall back to spend alone — and then a zero spend has nothing to say.
             if let e = r.extra, e.isEnabled {
                 let used = e.usedCredits ?? 0
+                extraSpending = used > 0
                 if let limit = e.monthlyLimit {
                     extra = Tray.money(used, e.currency)
                     extraLimit = Tray.money(limit, e.currency)
@@ -331,7 +333,7 @@ struct RowVM {
                 } else {
                     extra = nil; extraLimit = nil
                 }
-            } else { extra = nil; extraLimit = nil }
+            } else { extra = nil; extraLimit = nil; extraSpending = false }
             if let bal = r.balance.first {
                 credits = Tray.money(bal.total, bal.currency)
             } else { credits = nil }

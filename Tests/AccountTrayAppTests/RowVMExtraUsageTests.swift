@@ -19,6 +19,7 @@ final class RowVMExtraUsageTests: XCTestCase {
         let r = vm(ExtraUsage(isEnabled: false, usedCredits: 3.2, monthlyLimit: 50, currency: "USD"))
         XCTAssertNil(r.extra)
         XCTAssertNil(r.extraLimit)
+        XCTAssertFalse(r.extraSpending)
     }
 
     func testEnabledWithNothingSpentStillShowsTheLimit() {
@@ -27,12 +28,15 @@ final class RowVMExtraUsageTests: XCTestCase {
         let r = vm(ExtraUsage(isEnabled: true, usedCredits: 0, monthlyLimit: 50, currency: "USD"))
         XCTAssertEqual(r.extra, "$0.00")
         XCTAssertEqual(r.extraLimit, "$50.00")
+        // Nothing spent yet: the row reads the ceiling, but the alert glyph stays off.
+        XCTAssertFalse(r.extraSpending)
     }
 
     func testEnabledWithSpendAndLimitShowsBoth() {
         let r = vm(ExtraUsage(isEnabled: true, usedCredits: 3.2, monthlyLimit: 50, currency: "USD"))
         XCTAssertEqual(r.extra, "$3.20")
         XCTAssertEqual(r.extraLimit, "$50.00")
+        XCTAssertTrue(r.extraSpending)
     }
 
     func testEnabledWithoutALimitFallsBackToSpendAlone() {
@@ -52,6 +56,7 @@ final class RowVMExtraUsageTests: XCTestCase {
         let r = vm(ExtraUsage(isEnabled: true, usedCredits: nil, monthlyLimit: 50, currency: "USD"))
         XCTAssertEqual(r.extra, "$0.00")
         XCTAssertEqual(r.extraLimit, "$50.00")
+        XCTAssertFalse(r.extraSpending)
     }
 
     func testNoExtraUsageReportedShowsNothing() {
