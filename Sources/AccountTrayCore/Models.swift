@@ -17,7 +17,9 @@ public enum QuotaModel: Sendable, Equatable {
     case windowed       // Claude, Codex (5h / 7d)
     case rollingBuckets // Gemini (per-model)
     case balance        // DeepSeek, Vercel AI Gateway (money left)
-    case spend          // Anthropic/OpenAI/OpenRouter API keys (money already spent; no balance API)
+    // Anthropic/OpenAI publish no balance endpoint; OpenRouter has one, but only a management key
+    // may read it, so spend is what an ordinary key of any of the three can always report.
+    case spend          // Anthropic/OpenAI/OpenRouter API keys (money already spent)
 }
 
 public struct Account: Codable, Sendable, Hashable {

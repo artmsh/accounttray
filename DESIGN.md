@@ -645,13 +645,21 @@ rolling buckets report no window length, so they pass nil and stay the plain two
 
 The detail footer reads extra usage as spend *against a ceiling* — "Extra **$3.20** / $50.00" — so
 the row shows up the moment an account enables it, at $0.00, rather than only once money has been
-spent. Both figures come from `Tray.money`, and both runs are 10.5 pt monospaced: the spend carries
+spent. Both figures come from `Tray.money` — comma-grouped and pinned to en_US_POSIX, so the money
+column reads the same on every machine and never swaps its separators — and both runs are 10.5 pt
+monospaced: the spend carries
 `Tokens.amber` at bold, the ceiling stays regular in `Tokens.text2`. Hierarchy comes from weight and
 colour, never from a font-family change — a proportional number beside a mono one reads as a glyph
 bug. No proximity tint: `Tray.status` would recolour the spend away from amber, and the ceiling is a
 billing cap, not a quota window. When the provider reports no `monthly_limit` the line falls back to
 the spend alone, and a zero spend with no ceiling shows nothing. The footer's actions are
-`.fixedSize()`, so the longer line squeezes the spacer rather than wrapping "Manage plan".
+`.fixedSize()`, so the longer line squeezes the spacer rather than wrapping "Manage plan". Past the
+point where the spacer is already at its minimum — four-digit money either side of the slash, which
+grouping the thousands brings closer — the caption and the money run are separate `Text`s so that
+the *caption* is what gives way: it is tail-truncated at low layout priority while the figures stay
+whole and `.fixedSize()`. "Extra" is recoverable from the row and from the amber glyph beside it;
+"$1,23…" is not. Without the split the line wrapped, orphaning the "/" at the end of the first row
+and growing the footer taller than every other account's.
 
 ### The spend line (API keys)
 
@@ -665,14 +673,22 @@ colour and only that — money spent through an API key is the point of the key,
 alarming about, and a row that cries wolf at ordinary spend teaches the eye to ignore the one row
 that means it. So the figure is bold in `Tokens.text`, `Tokens.green` stays the balance's, and the
 warning glyph is suppressed. Collapsed, the same reading appears as the row's single monospaced
-line, in the shape DeepSeek's "credits … · pay-as-you-go" line already established.
+line, in the shape DeepSeek's "credits … · pay-as-you-go" line already established — but only for a
+row that has no balance to lead with. A provider that reports both (Vercel AI Gateway always, an
+OpenRouter management key) collapses to the *balance* line: it is the more actionable headline, and
+"pay-as-you-go" already says there is metered spend behind it. The spend figure is then in the
+expanded panel only, directly under the balance.
 
 ### The unavailable line
 
 A credential that is valid but not *entitled* to a reading — an ordinary Anthropic or OpenAI key,
 which cannot see spend; an OpenRouter inference key, which cannot see the balance — prints one quiet
-sentence in `Tokens.text2` where the meters would be ("Usage needs an admin API key"), and repeats it
-in the expanded panel under a `key` glyph in `Tokens.text3`. Deliberately the least conspicuous line
+sentence in `Tokens.text2` where the meters would be ("Usage needs an admin API key"). It is printed
+**once**: when the collapsed line is already carrying that sentence, the expanded panel drops it
+rather than saying the same thing twice in one row, so an ordinary Anthropic key's panel is just the
+footer. The panel's `key`-glyph note in `Tokens.text3` is for the rows whose collapsed line is
+showing something else — a `.spend` or `.balance` row that also has a sentence to make, such as an
+OpenRouter inference key with spend on it. Deliberately the least conspicuous line
 in the row: nothing is broken, nothing will change until the user swaps the key, and it must not be
 mistaken for the amber `.failed` row ("unavailable — re-login"), which asks for action of a kind this
 one does not.

@@ -46,7 +46,13 @@ public struct OpenRouterProvider: APIKeyProvider {
         var balance: [BalanceLine] = []
         var unavailable: [UsageUnavailable] = []
         if info.isManagementKey {
-            balance = (try? await credits(key)).map { [$0] } ?? []
+            // Deliberately *not* swallowed into an empty balance, and deliberately not turned into
+            // a `UsageUnavailable`: that type is an entitlement statement the coordinator never
+            // retries, and a 5xx or a drifted body is neither permanent nor an entitlement. A
+            // management key that cannot read /credits has nothing to say about the balance, so the
+            // whole row reads `.failed` — visibly retryable — rather than asserting a complete
+            // picture with the balance line quietly missing.
+            balance = [try await credits(key)]
         } else {
             unavailable.append(UsageUnavailable(.balance, .requiresManagementKey))
         }
@@ -74,7 +80,9 @@ public struct OpenRouterProvider: APIKeyProvider {
         guard let url = URL(string: "\(baseURL)/credits") else { throw APIKeyError.badURL }
         let (data, status) = try await http.send(
             HTTPRequest(method: "GET", url: url, headers: headers(key)))
-        guard status == 200 else { throw APIKeyError.http(status) }
+        guard status == 200 else {
+            throw status == 401 || status == 403 ? APIKeyError.invalidKey : APIKeyError.http(status)
+        }
         return try OpenRouterKeyParser.parseCredits(data)
     }
 

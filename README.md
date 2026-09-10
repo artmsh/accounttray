@@ -13,8 +13,11 @@ active Claude / Codex account when one taps out.
 
 ![AccountTray popover](docs/screenshots/popover.png)
 
-The menu-bar glance shows the active Claude account's 5-hour remaining as `% · countdown`,
-recoloured green → amber → red as it depletes:
+The menu-bar glance is image-only: a bar for Claude and one for Codex, each the active account's
+5-hour window, recoloured green → amber → red as it depletes, with a pace mark where the clock has
+got to. The textual reading — `22%[+23]`, spend plus a pace bracket — is the button's tooltip and
+accessibility label. Below, the glyph as the app rasterizes it, at 8× (the status item can sit under
+the notch, where it cannot be photographed):
 
 ![Menu-bar glance](docs/screenshots/glance.png)
 
@@ -26,7 +29,8 @@ without a token yet read as "unavailable":
 
 ## Features
 
-- **Glanceable menu bar** — `% · countdown` on the active Claude 5-hour window, system-adaptive.
+- **Glanceable menu bar** — stacked bars on the active Claude and Codex 5-hour windows,
+  system-adaptive; `%[±pace]` in the tooltip and the accessibility label.
 - **Per-provider groups** — minimal rows with inline 5h / 1w fuel-gauge meters; tap to expand
   the full breakdown (windows, reset times, extra usage / credit balance, manage / sign-out).
 - **Confirmed switching** — flip the active Claude / Codex account; a confirm step guards the
@@ -72,7 +76,9 @@ The snapshot is marked pre-release, so `releases/latest` keeps pointing at the n
 Settings shows a snapshot build as `AccountTray v4 (snapshot 2ed4ef6)` where a released one
 just shows `AccountTray v4`.
 It is replaced in place on each push, so expect a download 404 for the few seconds of the
-re-upload — and, if a publish fails mid-way, until the next green push to `main`
+re-upload. A publish that fails mid-way leaves the channel empty or partly uploaded until the run is
+re-run or the next green push to `main` replaces it; `snapshot.json` is uploaded last, so its
+absence is the signal that the assets beside it are not a finished publish
 (see `docs/DISTRIBUTION.md`).
 
 > Releases are **ad-hoc signed** until Developer ID signing is set up (see

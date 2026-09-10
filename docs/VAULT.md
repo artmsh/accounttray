@@ -35,8 +35,11 @@ AccountTray does the authoritative keychain read instead of guessing, and writes
 what it found: that costs one prompt, once, not one per refresh.
 
 If you also want *that* prompt to stop recurring, the fix is not the vault: it is a **stable code
-signature**, so the ACL you approve once stays valid across updates. A self-signed certificate is
-enough and needs no paid Apple membership — see `docs/DISTRIBUTION.md`.
+signature**, so the ACL you approve once stays valid across updates. Any identity that is stable
+across rebuilds will do, including a self-signed code-signing certificate, which needs no paid Apple
+membership — `packaging/bundle.sh` signs with whatever `CODESIGN_IDENTITY` names and only defaults
+to ad-hoc (`-`). `docs/DISTRIBUTION.md` documents the Developer ID path, which additionally gets
+notarization and a Gatekeeper-clean first launch; self-signing gets neither, and is untested here.
 
 ## Setup
 

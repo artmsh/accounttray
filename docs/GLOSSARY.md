@@ -163,9 +163,11 @@ ask for a label and a key rather than an email and a browser.
 
 How a provider's allowance is shaped: `windowed` (Claude, Codex — percentage used of a rolling time
 window), `rollingBuckets` (Gemini — per-model remaining fraction), `balance` (DeepSeek, Vercel AI
-Gateway — money left), `spend` (Anthropic API, OpenAI API, OpenRouter — money already spent, because
-those APIs publish no balance at all). No API-key provider fills `windows`: an API key has no
-plan-window analogue, and a per-minute token bucket is not one.
+Gateway — money left), `spend` (Anthropic API, OpenAI API, OpenRouter — money already spent).
+Anthropic and OpenAI publish no balance endpoint at all; OpenRouter does
+(`/api/v1/credits`), but only a management key may read it, so the model is named for what an
+ordinary key of that provider can always report. No API-key provider fills `windows`: an API key has
+no plan-window analogue, and a per-minute token bucket is not one.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
 
 ### snapshot (Codex)
@@ -282,9 +284,12 @@ are grouped as `project-wide`.
 Money spent against a ceiling: `ExtraUsage { isEnabled, usedCredits, monthlyLimit, currency, label }`.
 `label` carries the line's *meaning* as well as its caption: `nil` is Claude's plan overage (from the
 `extra_usage` object) — an alarm state the moment it is non-zero, drawn in amber with a warning glyph
-— while an API-key provider passes its own caption ("Spend · month", "Spend · total") and is
-`isOverage == false`, so the same figure is drawn without the alarm. The popover shows the line when
-it is enabled and there is either a ceiling or some spend.
+— while an API-key provider passes its own caption ("Spend · month" for Anthropic, OpenAI and an
+uncapped OpenRouter key, "Spend · total" for Vercel AI Gateway, "Key cap · month" for an OpenRouter
+key with a monthly-refilling cap) and is `isOverage == false`, so the same figure is drawn without
+the alarm. Only "Key cap · month" always carries a `monthlyLimit`; "Spend · month" carries one when
+OpenAI reports an enforced `spend_limit`, and "Spend · total" never does. The popover shows the line
+when it is enabled and there is either a ceiling or some spend.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
 [`parsers/ClaudeUsageParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeUsageParser.swift)
 
@@ -300,9 +305,8 @@ because the answer will not change until the key does. `fetchUsage` still *throw
 credential itself is rejected, and on a 429 or a 5xx — a transient failure laundered into
 "needs an admin key" would be a permanent wrong sentence on the row.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
-[`providers/AnthropicAPIProvider.swift`](../Sources/AccountTrayCore/providers/AnthropicAPIProvider.swift)
-[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
-[`parsers/ClaudeUsageParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeUsageParser.swift)
+[`providers/AnthropicAPIProvider.swift`](../Sources/AccountTrayCore/providers/AnthropicAPIProvider.swift),
+[`providers/OpenRouterProvider.swift`](../Sources/AccountTrayCore/providers/OpenRouterProvider.swift)
 
 ### balance line
 
@@ -343,9 +347,13 @@ The mapping from a `UsageReport` (or a failure, or nothing yet) to the fields on
 including its `kind`: `loading`, `failed`, `windowed`, `buckets`, `balance`, `spend`, `unavailable`.
 A `.failed` row reads "unavailable — re-login"; `.unavailable` is its opposite — a working account
 whose row prints a [usage-unavailable](#usage-unavailable) sentence — and the two must never be
-confused. `.spend` is chosen off the *formatted* spend string, not off `report.extra != nil`: an
-uncapped key that has spent nothing has an `ExtraUsage` with nothing to draw, and falls through to
-its note.
+confused. For a money row the kind is picked in falling order of what the row can actually say: a
+balance wins the collapsed line; failing that, a key that carries a note and has spent nothing yet
+leads with the note ("Balance needs a management key" is the news on an OpenRouter key's first day,
+not "$0.00"); then the spend figure; then the note. Note that an uncapped API key at zero spend
+still *has* a formatted figure — "$0.00 this month" is the whole reading when it is the only money
+the row has — so it is the raw `usedCredits`, not the formatted string, that decides which of the
+two leads.
 [`Sources/AccountTray/TrayTheme.swift`](../Sources/AccountTray/TrayTheme.swift)
 
 ---
@@ -679,10 +687,12 @@ write), *not* the model's context ceiling. The window shows its average per CLI 
 
 ### scan cache
 
-Per-file parse results keyed by `(size, mtime)` in `~/.config/account-tray/usage-stats-cache.json`
-(envelope `version: 2`), so a rescan only re-reads files that grew or appeared. `filesScanned` vs
-`reparsedFiles` reports the split.
-[`stats/UsageStatsScanner.swift`](../Sources/AccountTrayCore/stats/UsageStatsScanner.swift)
+Per-file parse results keyed by `(size, mtime)` in an envelope stamped `version: 2`, so a rescan
+only re-reads files that grew or appeared. `filesScanned` vs `reparsedFiles` reports the split. The
+scanner takes the cache file as a `cacheURL`; the app is what points it at
+`~/.config/account-tray/usage-stats-cache.json`.
+[`stats/UsageStatsScanner.swift`](../Sources/AccountTrayCore/stats/UsageStatsScanner.swift),
+[`StatsModel.defaultCacheURL`](../Sources/AccountTray/StatsModel.swift)
 
 ### since
 
@@ -759,24 +769,16 @@ never touches the real Keychain, the real config, or the provider-native locatio
 
 Where these disagree, the code is what ships.
 
-1. **The menu-bar glance is bars, not text.** README ("The menu-bar glance shows the active Claude
-   account's 5-hour remaining as `% · countdown`") predates the bar gauge. The status button is now
-   image-only: one row per provider, mark + bar, and the textual reading (`15%[+5]`, which is spend
-   plus a *pace bracket*, not a countdown) moved to the tooltip and accessibility label.
-   [`AppDelegate.updateButton`](../Sources/AccountTray/AppDelegate.swift),
-   [`StatusBarGlyph.swift`](../Sources/AccountTray/StatusBarGlyph.swift),
-   [`GlanceFormat.swift`](../Sources/AccountTrayCore/GlanceFormat.swift)
-
-2. **"1w" is a UI label; the parsers say "7d".** README's provider table says "5h / 1w windows"; the
+1. **"1w" is a UI label; the parsers say "7d".** README's provider table says "5h / 1w windows"; the
 `Window.label` values produced are `"5h"` and `"7d"`, and only the compact row prints "1w".
 [`parsers/ClaudeUsageParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeUsageParser.swift),
 [`CompactAccountRow.swift`](../Sources/AccountTray/CompactAccountRow.swift)
 
-3. **"Credentials live in the macOS Keychain pool" is the default, not the whole story.** With
+2. **"Credentials live in the macOS Keychain pool" is the default, not the whole story.** With
 `vault.json` present, the app pool lives in the vault and the keychain is used only for
 provider-native items. [`AppEnv.secretStore`](../Sources/AccountTray/AppEnv.swift)
 
-4. **`Provider.currentActiveEmail()` is not what detects the active account.**
+3. **`Provider.currentActiveEmail()` is not what detects the active account.**
 `ClaudeProvider.currentActiveEmail()` returns the sentinel string `"active"` rather than an email.
 Active-account detection goes through [`ActiveDetector`](#active-account) instead; the protocol
 method has no call site outside the implementations themselves (`grep -rn currentActiveEmail Sources

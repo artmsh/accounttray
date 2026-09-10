@@ -10,9 +10,33 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var interval: Double = 300
     @State private var backendSummary = AppEnv.secretBackendSummary
+    /// Sign-out deletes the stored credential, so the trash icon opens this rather than acting.
+    @State private var confirmingRemoval: Account?
 
     var body: some View {
         let t = Tokens(scheme)
+        return content(t)
+            .confirmationDialog(
+                confirmingRemoval.map { "Sign out of \($0.email)?" } ?? "",
+                isPresented: Binding(get: { confirmingRemoval != nil },
+                                     set: { if !$0 { confirmingRemoval = nil } }),
+                titleVisibility: .visible,
+                presenting: confirmingRemoval
+            ) { a in
+                Button("Sign out", role: .destructive) {
+                    model.removeAccount(a)
+                    confirmingRemoval = nil
+                }
+                Button("Cancel", role: .cancel) { confirmingRemoval = nil }
+            } message: { a in
+                Text(ProviderCapability.of(a.provider).supportsOAuth
+                     ? "AccountTray deletes its copy of the \(ProviderInfo.of(a.provider).name) credential. \(ProviderInfo.of(a.provider).name)'s own login is left alone; adding the account back means signing in again."
+                     : "AccountTray deletes its stored \(ProviderInfo.of(a.provider).name) API key. Adding the account back means pasting the key again.")
+            }
+    }
+
+    @ViewBuilder
+    private func content(_ t: Tokens) -> some View {
         VStack(spacing: 0) {
             header(t)
             Rectangle().fill(t.hair).frame(height: 0.5)
@@ -204,7 +228,9 @@ struct SettingsView: View {
                 .padding(.horizontal, 7)
                 .background(Capsule().fill(t.accentSoft))
             }
-            RemoveButton { model.removeAccount(a) }
+            // The settings window is a real window, so it can raise a native confirmation — unlike
+            // the popover, which is `.transient` and closes the moment anything takes key window.
+            RemoveButton { confirmingRemoval = a }
         }
         .padding(.vertical, 8).padding(.horizontal, 14)
     }
