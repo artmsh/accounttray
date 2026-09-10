@@ -113,11 +113,36 @@ enum Tray {
         default: return (currency.map { $0 + " " }) ?? "$"
         }
     }
+    /// Grouped, but deliberately NOT localised. `Tray.money` feeds a monospaced money column that
+    /// sits beside other monospaced runs, and a formatter that follows the user's region would move
+    /// the decimal separator, the grouping separator and the currency symbol's side depending on
+    /// where the app is run — so the same account would read "$1,234.56" here and "1 234,56 $"
+    /// there, and the app's own tests would pass or fail by machine. So the locale is pinned to
+    /// en_US_POSIX and only the grouping is new: `Tray.grouped` already made exactly this choice
+    /// for the static-limit rows, and one app should not carry two number conventions.
+    private static let moneyFmt: NumberFormatter = {
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.numberStyle = .decimal
+        f.groupingSeparator = ","
+        f.decimalSeparator = "."
+        f.usesGroupingSeparator = true
+        f.minimumFractionDigits = 2
+        f.maximumFractionDigits = 2
+        // Explicit: NumberFormatter defaults to half-even, which rounds $…​.005 down half the time
+        // depending on the preceding digit. Half-up is what a money column is read as.
+        f.roundingMode = .halfUp
+        return f
+    }()
     static func money(_ v: Double, _ currency: String?) -> String {
-        symbol(currency) + String(format: "%.2f", v)
+        symbol(currency) + (moneyFmt.string(from: NSNumber(value: v)) ?? String(format: "%.2f", v))
     }
+    /// Formatted from the `Decimal` itself: a balance that arrives as a decimal (OpenRouter's
+    /// credits are parsed with `Decimal(string:)` precisely so the arithmetic is exact) must not
+    /// lose that on the way to the screen by going through `Double`.
     static func money(_ v: Decimal, _ currency: String?) -> String {
-        money(NSDecimalNumber(decimal: v).doubleValue, currency)
+        let n = NSDecimalNumber(decimal: v)
+        return symbol(currency) + (moneyFmt.string(from: n) ?? n.stringValue)
     }
 }
 
