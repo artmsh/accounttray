@@ -1,0 +1,265 @@
+name: Snapshot
+
+on:
+  push:
+    branches: [main]
+
+# Rolling snapshot release. Every green push to main rebuilds ONE release on the
+# `snapshot` tag, moved onto the pushed commit, with version-free asset names
+# (AccountTray-snapshot.zip / .dmg / snapshot.json) so a nix flake, a badge or an
+# updater can hardcode
+#   https://github.com/artmsh/accounttray/releases/download/snapshot/AccountTray-snapshot.zip
+# That URL resolves by (tag name, asset name), so it survives every delete and
+# re-upload. Never build a URL from /attachments/<uuid> or from a release id:
+# both are minted fresh on each recreate.
+#
+# WHY ITS OWN WORKFLOW FILE rather than a third job in ci.yml: the CI badge is
+# workflow-scoped (actions/workflows/ci.yml/badge.svg), not job-scoped, so a
+# flaky snapshot publish inside ci.yml would redden the "tests pass" badge on
+# every push to main — far more exposure than the release job, which only acts on
+# a VERSION bump. The cost of the split is that this workflow runs the unit suite
+# itself (Forgejo Actions has no cross-workflow `needs:`), so a main push tests
+# twice on the single `mac` runner. That is the price of a badge that still means
+# what it says.
+#
+# The two workflows do not race for `.build/`: the runner is registered with
+# `capacity: 1` (~/.config/act_runner/config.yaml), so the CI test job and this
+# job serialize on the same push. If that capacity is ever raised, give this
+# workflow a `concurrency:` group — a release build sharing a SwiftPM build
+# directory with a concurrent debug build is how a bad artifact gets published,
+# not just how a run fails.
+#
+# Same instance landmines as ci.yml, and for the same reasons — read its comments
+# before editing either file:
+#   * `runs-on: mac` is the self-hosted host runner label. `macos-15` matches no
+#     runner here, so the job is parked and then cancelled.
+#   * NO job-level `if:` — this instance kills the job outright (runs #9/#10 died
+#     in ~1s carrying one, and it did not even guard correctly). The branch guard
+#     lives in the shell below and fails closed.
+#   * No `${{ github.* }}` inside a job-level `env:` block — it is evaluated
+#     before the first step runs and failed the whole job. $GITHUB_REF,
+#     $GITHUB_SHA, $GITHUB_REPOSITORY and $GITHUB_SERVER_URL are read as shell
+#     variables; `${{ }}` is used only for secrets and step outputs.
+#   * Releases go through the Forgejo API with curl + jq, never `gh` — the GitHub
+#     CLI cannot talk to a Forgejo instance.
+#   * `curl -k`: Forgejo's chain is leaf `CN=Forgejo` under the private
+#     `CN=Home Network CA` root, which the runner does not trust.
+#
+# Snapshot builds are ad-hoc signed even when the Developer ID secrets exist:
+# notarization is minutes of wall clock, and paying it on every push to main is
+# not worth it for a pre-release channel. Versioned releases still notarize
+# (ci.yml, `release` job).
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot:
+    runs-on: mac
+    permissions:
+      contents: write   # moves the `snapshot` tag and republishes its release
+    env:
+      # Only used if the runner does not export GITHUB_SERVER_URL.
+      PUBLIC_BASE: https://forge.example
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Required, not cosmetic: CFBundleVersion is <VERSION>.<commit count>,
+          # and checkout's default depth of 1 would make `git rev-list --count`
+          # return 1 and stamp every snapshot for ever as `<VERSION>.1`.
+          fetch-depth: 0
+
+      # The branch guard. This workflow only triggers on main, but the guard is
+      # what stands between any other ref (a manual re-run, a future trigger, a
+      # `forgejo-runner exec`) and a published release, so it fails closed:
+      # anything that is not exactly refs/heads/main sets go=false and every
+      # later step skips. Step-level `if:` is fine on this instance; only a
+      # job-level one is fatal.
+      #
+      # RELEASE_TOKEN (a Forgejo PAT with write:repository) is preferred; the job
+      # falls back to the token Forgejo provisions for the run. The one call below
+      # that plausibly needs the PAT is `DELETE /repos/{o}/{r}/tags/{tag}` — that
+      # is a repo-code endpoint rather than a releases-unit one, so if it 403s
+      # where the release delete succeeded, set RELEASE_TOKEN.
+      - name: Resolve API, token and branch
+        id: check
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          FALLBACK_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          # Echoed for the record: the Forgejo API exposes no per-step detail for
+          # a task, so the run log is the only postmortem material there is.
+          echo "ref=${GITHUB_REF:-<unset>} event=${GITHUB_EVENT_NAME:-<unset>} repo=${GITHUB_REPOSITORY:-<unset>} server=${GITHUB_SERVER_URL:-<unset>}"
+          PUBLIC="${GITHUB_SERVER_URL:-$PUBLIC_BASE}"
+          echo "PUBLIC=$PUBLIC" >> "$GITHUB_ENV"
+          echo "API=$PUBLIC/api/v1/repos/${GITHUB_REPOSITORY}" >> "$GITHUB_ENV"
+
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then
+            echo "ref ${GITHUB_REF:-<unset>} is not refs/heads/main — no snapshot from this branch."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          TOKEN="${RELEASE_TOKEN:-}"
+          [ -n "$TOKEN" ] || TOKEN="${FALLBACK_TOKEN:-}"
+          : "${TOKEN:?no RELEASE_TOKEN secret and no run token — cannot publish}"
+          echo "::add-mask::$TOKEN"
+          echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+      # A snapshot is only published from a *green* commit, so the suite runs
+      # here as well as in ci.yml (no cross-workflow `needs:` — see the header).
+      - name: Unit tests
+        if: steps.check.outputs.go == 'true'
+        run: swift test
+
+      # Everything is built, packaged and hashed BEFORE the first destructive API
+      # call. Deleting first and building second would take the live snapshot down
+      # for the length of a build, and leave it down entirely if the build failed.
+      - name: Build .app
+        if: steps.check.outputs.go == 'true'
+        run: |
+          set -eu
+          VER="$(cat VERSION)"
+          SHORT="$(git rev-parse --short HEAD)"
+          # CFBundleVersion must be period-separated integers, so the identity of
+          # the build is <VERSION>.<commits on main>; the sha rides in the private
+          # ATSnapshotCommit key and in the release title. These three plus
+          # snapshot.json's `version` all agree, which is what makes "which build
+          # is this?" answerable from any one of them.
+          BUILD_ID="$VER.$(git rev-list --count HEAD)"
+          echo "VER=$VER"           >> "$GITHUB_ENV"
+          echo "SHORT=$SHORT"       >> "$GITHUB_ENV"
+          echo "BUILD_ID=$BUILD_ID" >> "$GITHUB_ENV"
+          echo "building snapshot $BUILD_ID ($SHORT)"
+          BUILD_ID="$BUILD_ID" SNAPSHOT_COMMIT="$SHORT" ./packaging/bundle.sh
+
+      - name: Package .zip + .dmg + snapshot.json
+        if: steps.check.outputs.go == 'true'
+        run: |
+          set -eu
+          ditto -c -k --keepParent AccountTray.app AccountTray-snapshot.zip
+          hdiutil create -volname "AccountTray" -srcfolder AccountTray.app -ov -format UDZO AccountTray-snapshot.dmg
+
+          # Sidecar for consumers that resolve the snapshot programmatically (the
+          # nix derivation's `version` + `sha256`). Same stable URL shape as the
+          # assets themselves.
+          DL="$PUBLIC/$GITHUB_REPOSITORY/releases/download/snapshot"
+          jq -n \
+            --arg tag snapshot \
+            --arg version "$BUILD_ID" \
+            --arg shortVersion "$VER" \
+            --arg commit "$GITHUB_SHA" \
+            --arg shortCommit "$SHORT" \
+            --arg builtAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg zipUrl "$DL/AccountTray-snapshot.zip" \
+            --arg zipSha "$(shasum -a 256 AccountTray-snapshot.zip | cut -d' ' -f1)" \
+            --arg dmgUrl "$DL/AccountTray-snapshot.dmg" \
+            --arg dmgSha "$(shasum -a 256 AccountTray-snapshot.dmg | cut -d' ' -f1)" \
+            '{tag: $tag, version: $version, shortVersion: $shortVersion,
+              commit: $commit, shortCommit: $shortCommit, builtAt: $builtAt,
+              assets: {
+                zip: {name: "AccountTray-snapshot.zip", url: $zipUrl, sha256: $zipSha},
+                dmg: {name: "AccountTray-snapshot.dmg", url: $dmgUrl, sha256: $dmgSha}}}' \
+            > snapshot.json
+          cat snapshot.json
+
+          {
+            echo "### AccountTray snapshot $BUILD_ID"
+            echo ""
+            echo "Rolling build of \`main\` at [\`$SHORT\`]($PUBLIC/$GITHUB_REPOSITORY/commit/$GITHUB_SHA)."
+            echo "Replaced on every green push to main; ad-hoc signed. For a stable build see the"
+            echo "versioned releases (this one is marked pre-release and never becomes \`latest\`)."
+            echo ""
+            echo "**Recent commits**"
+            echo ""
+            git log -20 --no-merges --pretty=format:'- %s (%h)'
+            echo ""
+          } > snapshot_notes.md
+
+      - name: Publish the rolling snapshot
+        if: steps.check.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          AUTH="Authorization: token $TOKEN"
+
+          # The rolling tag is a literal and is never derived from a ref, an
+          # input or the VERSION file. Every destructive call below addresses it
+          # by name, so this assertion is what makes "this workflow cannot touch
+          # a v* release or tag" auditable rather than incidental.
+          TAG=snapshot
+          case "$TAG" in
+            snapshot) ;;
+            *) echo "refusing: this workflow may only delete the 'snapshot' tag (got '$TAG')"; exit 1 ;;
+          esac
+
+          # 1. Delete the snapshot RELEASE. Forgejo calls DeleteReleaseByID with
+          #    delTag=false on both API delete paths, so this drops the release's
+          #    attachments and demotes the row to tag-only — it does NOT remove
+          #    the git tag. It is also what unlocks step 2, which refuses with 409
+          #    while a real release is still attached.
+          #    204 = deleted. 404 = no release row, or the row is already tag-only
+          #    (first ever run, or a re-run after a half-finished one).
+          CODE=$(curl -ksS -o /dev/null -w '%{http_code}' -X DELETE -H "$AUTH" "$API/releases/tags/$TAG")
+          case "$CODE" in
+            204|404) echo "release delete: HTTP $CODE" ;;
+            422)     echo "release delete: HTTP 422 — '$TAG' matches a protected-tag rule; exclude it"; exit 1 ;;
+            *)       echo "release delete failed: HTTP $CODE"; exit 1 ;;
+          esac
+
+          # 2. Delete the GIT TAG. This is the step that actually frees the ref.
+          #    It is not optional: POST /releases only creates a tag when
+          #    IsTagExist is false, so with the tag still in place the create
+          #    below would silently take the update path and leave `snapshot`
+          #    pointing at the OLD commit — the failure mode to fear, because it
+          #    publishes fresh assets under a stale tag.
+          #    204 = tag + row gone. 404 = no tag row at all (first ever run).
+          CODE=$(curl -ksS -o /dev/null -w '%{http_code}' -X DELETE -H "$AUTH" "$API/tags/$TAG")
+          case "$CODE" in
+            204|404) echo "tag delete: HTTP $CODE" ;;
+            403)     echo "tag delete: HTTP 403 — DELETE /tags is a repo-write endpoint, unlike the releases calls. Set a RELEASE_TOKEN secret (PAT, write:repository)."; exit 1 ;;
+            409)     echo "tag delete: HTTP 409 — a release still holds '$TAG'; step 1 did not take effect"; exit 1 ;;
+            422)     echo "tag delete: HTTP 422 — '$TAG' matches a protected-tag rule; exclude it"; exit 1 ;;
+            *)       echo "tag delete failed: HTTP $CODE"; exit 1 ;;
+          esac
+
+          # 3. Create the release. Forgejo now creates the git tag on
+          #    target_commitish, because the ref is free.
+          #
+          #    prerelease:true is load-bearing. GET /releases/latest selects
+          #    `is_draft=0 AND is_prerelease=0 AND is_tag=0` ordered by created_at
+          #    descending, so a non-prerelease snapshot would hijack "latest" from
+          #    v<VERSION> on every single push to main. draft:true is NOT the
+          #    alternative: a draft creates no git tag at all and 404s for
+          #    anonymous callers, so every /releases/download/ URL would be dead.
+          #    Consumers that want only versioned releases can also ask for them
+          #    explicitly: GET /releases?pre-release=false.
+          BODY=$(jq -Rs . < snapshot_notes.md)
+          RID=$(curl -ksS -H "$AUTH" -X POST "$API/releases" \
+            -H 'Content-Type: application/json' \
+            -d "{\"tag_name\":\"$TAG\",\"target_commitish\":\"$GITHUB_SHA\",\"name\":\"AccountTray snapshot $BUILD_ID ($SHORT)\",\"body\":$BODY,\"draft\":false,\"prerelease\":true}" \
+            | jq -r '.id // empty')
+          : "${RID:?could not create the snapshot release — a real release may still hold the tag (409), or the target commit was not found (404)}"
+
+          # 4. Upload the assets. Step 1 left the release with no attachments, so
+          #    a plain POST is already enough; the delete-first loop keeps the run
+          #    idempotent in the case where step 3 fell through onto a release
+          #    that already had them (Forgejo does not dedup asset names, it just
+          #    stores a second attachment under the same name).
+          #
+          #    snapshot.json is uploaded LAST, on purpose: a consumer that resolves
+          #    the channel through the sidecar then never sees a manifest whose
+          #    sha256s point at assets that are not up yet.
+          for A in AccountTray-snapshot.zip AccountTray-snapshot.dmg snapshot.json; do
+            OLD=$(curl -ksS -H "$AUTH" "$API/releases/$RID/assets" \
+              | jq -r ".[] | select(.name==\"$A\") | .id")
+            [ -z "$OLD" ] || curl -ksS -o /dev/null -X DELETE -H "$AUTH" "$API/releases/$RID/assets/$OLD"
+            CODE=$(curl -ksS -o /tmp/asset.json -w '%{http_code}' -H "$AUTH" \
+              -X POST "$API/releases/$RID/assets?name=$A" -F "attachment=@$A")
+            case "$CODE" in
+              2*) echo "uploaded: $(jq -r '.name' /tmp/asset.json)" ;;
+              *)  echo "asset upload failed (HTTP $CODE):"; cat /tmp/asset.json; exit 1 ;;
+            esac
+          done
+          echo "published snapshot $BUILD_ID ($SHORT) -> $PUBLIC/$GITHUB_REPOSITORY/releases/tag/$TAG"

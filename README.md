@@ -51,6 +51,19 @@ without a token yet read as "unavailable":
 Grab the latest `.dmg` or `.zip` from [**Releases**](https://github.com/artmsh/accounttray/releases),
 move `AccountTray.app` to `/Applications`, and launch it — it lives in the menu bar (no Dock icon).
 
+Or take the **snapshot**: one rolling pre-release, rebuilt from `main` on every green push. Its
+download URLs are stable, so they can be scripted or pinned in a nix flake:
+
+```sh
+curl -LO https://github.com/artmsh/accounttray/releases/download/snapshot/AccountTray-snapshot.dmg
+# .zip and a snapshot.json sidecar (version, commit, sha256s) sit beside it
+curl -s https://github.com/artmsh/accounttray/releases/download/snapshot/snapshot.json | jq .
+```
+
+The snapshot is marked pre-release, so `releases/latest` keeps pointing at the newest `v<N>`.
+Settings shows a snapshot build as `4 (snapshot 2ed4ef6)` where a released one just shows `4`.
+It is replaced in place on each push; expect a download 404 for the few seconds of the re-upload.
+
 > Releases are **ad-hoc signed** until Developer ID signing is set up (see
 > `docs/DISTRIBUTION.md`). On first launch, right-click → Open (or allow it in
 > System Settings → Privacy & Security). A Developer-ID signature makes Keychain access and
@@ -118,17 +131,28 @@ same change as any **non-minor code change**:
 echo $(( $(cat VERSION) + 1 )) > VERSION
 ```
 
-On a green push to `main`, CI cuts a release **only when `v<VERSION>` isn't published yet** — so
-docs/CI-only commits (which leave `VERSION` untouched) don't release. The release job builds the
-`.app`, packages `.zip` + `.dmg`, compiles notes from the commit messages since the previous `v*`
-tag, and publishes `v<VERSION>` through the Forgejo releases API. Minor changes ride along into
-the next bump.
+There are two release channels, and they never interfere:
+
+**Versioned** (`v<VERSION>`, `.forgejo/workflows/ci.yml`). On a green push to `main`, CI cuts a
+release **only when `v<VERSION>` isn't published yet** — so docs/CI-only commits (which leave
+`VERSION` untouched) don't release. The release job builds the `.app`, packages `.zip` + `.dmg`,
+compiles notes from the commit messages since the previous `v*` tag, and publishes through the
+Forgejo releases API. Minor changes ride along into the next bump. `workflow_dispatch` on `main`
+re-runs the same job by hand if a run failed after the bump landed.
+
+**Snapshot** (`snapshot`, `.forgejo/workflows/snapshot.yml`). Every green push to `main` deletes and
+re-creates one rolling pre-release on the fixed `snapshot` tag, pointing at the pushed commit, with
+version-free asset names (`AccountTray-snapshot.zip`, `AccountTray-snapshot.dmg`, `snapshot.json`).
+It is a pre-release, so `GET /releases/latest` still resolves to the newest `v<VERSION>`. Snapshot
+builds keep `CFBundleShortVersionString = <VERSION>` and set `CFBundleVersion = <VERSION>.<commit
+count>` plus a private `ATSnapshotCommit` key, so they stay valid to macOS while remaining
+individually identifiable.
 
 ## Development
 
 ```sh
 swift build           # build
-swift test            # 124 unit tests (Core + app logic)
+swift test            # 162 unit tests (Core + app logic)
 ./packaging/bundle.sh # build + version-stamp + sign AccountTray.app (ad-hoc by default)
 ./packaging/notarize.sh # notarize + staple a Developer-ID-signed AccountTray.app (see docs/DISTRIBUTION.md)
 

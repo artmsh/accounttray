@@ -93,9 +93,13 @@ struct SettingsView: View {
         }
     }
 
-    /// Single-integer build version stamped into the bundle (VERSION file); "dev" when run unbundled.
+    /// Version stamped into the bundle: the single VERSION integer, plus the short sha when this
+    /// is a rolling snapshot build. "dev" when run unbundled. See `AccountTrayCore.displayVersion`.
     static var appVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "dev"
+        let info = Bundle.main.infoDictionary
+        return AccountTrayCore.displayVersion(
+            short: info?["CFBundleShortVersionString"] as? String,
+            snapshotCommit: info?["ATSnapshotCommit"] as? String)
     }
 
     private func header(_ t: Tokens) -> some View {

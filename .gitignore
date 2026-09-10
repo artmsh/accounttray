@@ -20,3 +20,8 @@ DerivedData/
 
 .agents/
 skills-lock.json
+
+# CI/release scratch (produced by the workflows, never committed)
+/release_notes.md
+/snapshot_notes.md
+/snapshot.json

@@ -4,6 +4,13 @@ on:
   push:
     branches: ['**']
   pull_request:
+  # The deliberate way to (re-)cut a versioned release by hand, e.g. after a run
+  # failed with VERSION already bumped: Forgejo -> Actions -> CI -> Run workflow, on
+  # main. It is not a way to re-publish an existing version — the release job's
+  # "v$VERSION already exists -> go=false" check still applies, and the branch
+  # guard still demands refs/heads/main. Bumping VERSION on a push to main remains
+  # the normal path.
+  workflow_dispatch:
 
 # Forgejo Actions (Forgejo / art/accounttray). Runs on the self-hosted `mac` host
 # runner — label `mac:host`, the same runner art/clz uses. `runs-on: macos-15`
@@ -12,6 +19,12 @@ on:
 # the red build. There is no `setup-xcode` step either — a host runner uses the
 # machine's own Xcode, and maxim-lobanov/setup-xcode does not resolve from this
 # instance's action registry (data.forgejo.org).
+
+# Rolling snapshot builds live in their own workflow, .forgejo/workflows/snapshot.yml:
+# the badge below is workflow-scoped, so a snapshot publish failing here would
+# redden "tests pass" on every push to main. The two are independent — the
+# snapshot is published as a pre-release on the fixed `snapshot` tag and never
+# competes with v<VERSION> for GET /releases/latest.
 
 # Least privilege by default; only the release job is granted write.
 permissions:
