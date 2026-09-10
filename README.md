@@ -61,8 +61,11 @@ curl -s https://github.com/artmsh/accounttray/releases/download/snapshot/snapsho
 ```
 
 The snapshot is marked pre-release, so `releases/latest` keeps pointing at the newest `v<N>`.
-Settings shows a snapshot build as `4 (snapshot 2ed4ef6)` where a released one just shows `4`.
-It is replaced in place on each push; expect a download 404 for the few seconds of the re-upload.
+Settings shows a snapshot build as `AccountTray v4 (snapshot 2ed4ef6)` where a released one
+just shows `AccountTray v4`.
+It is replaced in place on each push, so expect a download 404 for the few seconds of the
+re-upload — and, if a publish fails mid-way, until the next green push to `main`
+(see `docs/DISTRIBUTION.md`).
 
 > Releases are **ad-hoc signed** until Developer ID signing is set up (see
 > `docs/DISTRIBUTION.md`). On first launch, right-click → Open (or allow it in

@@ -89,18 +89,23 @@ Notes on the channel:
   `BUILD_ID`, and the short sha lands in a private `ATSnapshotCommit` key via
   `SNAPSHOT_COMMIT`. Both env vars are read by `packaging/bundle.sh`, which
   rejects a `BUILD_ID` that is not period-separated integers — an invalid
-  `CFBundleVersion` breaks the bundle. Settings then reads `4 (snapshot 2ed4ef6)`.
+  `CFBundleVersion` breaks the bundle. Settings then reads `AccountTray v4 (snapshot
+  2ed4ef6)`.
   Reproduce a snapshot build locally with:
 
   ```sh
-  BUILD_ID="$(cat VERSION).$(git rev-list --count HEAD)"     SNAPSHOT_COMMIT="$(git rev-parse --short HEAD)" ./packaging/bundle.sh
+  BUILD_ID="$(cat VERSION).$(git rev-list --count HEAD)" \
+    SNAPSHOT_COMMIT="$(git rev-parse --short HEAD)" ./packaging/bundle.sh
   ```
 
-- **Availability window.** Moving the tag means deleting the release, deleting the
-  git tag, then re-creating both (Forgejo's releases API never deletes a tag, and
-  creating a release over an existing tag silently leaves the ref on the old
-  commit). Between the tag delete and the last upload the download URLs 404 —
-  roughly the length of two uploads. There is no atomic move.
+- **Availability window, and there is no rollback.** Moving the tag means deleting
+  the release, deleting the git tag, then re-creating both (Forgejo's releases API
+  never deletes a tag, and creating a release over an existing tag silently leaves
+  the ref on the old commit). The URLs above 404 from the release delete until the
+  last upload — on the happy path, roughly the length of two uploads. If the
+  re-create or any upload fails *after* the deletes, the channel is left **empty**
+  rather than stale: every URL above 404s until the next green push to `main`
+  republishes it. Re-run the workflow, or push again, to restore it.
 - **`snapshot` must stay out of every protected-tag rule**, or the delete steps
   return 422 and the channel stalls on the last published build.
 - **Tokens.** The job prefers a `RELEASE_TOKEN` secret and falls back to the run
