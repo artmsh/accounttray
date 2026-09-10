@@ -138,6 +138,11 @@ final class MeterBarTests: XCTestCase {
             ("vercel-ai-gateway", .vercelAIGateway,
              UsageReport(extra: spend(4.5, nil, "Spend · total"),
                          balance: [BalanceLine(currency: "USD", total: 95.5, granted: 0, toppedUp: 0)])),
+            // Four digits either side, with a balance above: the widest the dedicated spend row and
+            // the collapsed monospaced line ever get. Grouping the thousands made both longer.
+            ("four-digit-spend-and-balance", .openaiAPI,
+             UsageReport(extra: spend(1234.56, 5000, "Spend · month"),
+                         balance: [BalanceLine(currency: "USD", total: 12_345.67, granted: 0, toppedUp: 0)])),
         ]
         for scheme in [ColorScheme.dark, .light] {
             let sheet = VStack(alignment: .leading, spacing: 8) {
