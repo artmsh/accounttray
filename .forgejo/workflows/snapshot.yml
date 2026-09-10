@@ -59,7 +59,15 @@ jobs:
     permissions:
       contents: write   # moves the `snapshot` tag and republishes its release
     env:
-      # Only used if the runner does not export GITHUB_SERVER_URL.
+      # The canonical, externally routable base. Every URL this job *publishes* —
+      # the sidecar's asset URLs, the release body's links — is built from this
+      # and never from $GITHUB_SERVER_URL, which on this instance holds the
+      # ROOT_URL the runner talks to (https://forge.example) rather than the name
+      # the rest of the world resolves. Getting that wrong is not cosmetic:
+      # flake.nix's `checks.pins` asserts the pin URL starts with
+      # https://github.com/artmsh/accounttray/releases/download/, so a forge.example URL in
+      # snapshot.json makes `nix run .#update-snapshot` write a pin that both
+      # fails `nix flake check` and points at a host only this LAN can resolve.
       PUBLIC_BASE: https://forge.example
     steps:
       - uses: actions/checkout@v4
@@ -91,9 +99,14 @@ jobs:
           # Echoed for the record: the Forgejo API exposes no per-step detail for
           # a task, so the run log is the only postmortem material there is.
           echo "ref=${GITHUB_REF:-<unset>} event=${GITHUB_EVENT_NAME:-<unset>} repo=${GITHUB_REPOSITORY:-<unset>} server=${GITHUB_SERVER_URL:-<unset>}"
-          PUBLIC="${GITHUB_SERVER_URL:-$PUBLIC_BASE}"
+          # Two different bases, deliberately. The API is called *from the
+          # runner*, so it uses whatever the runner was told the server is;
+          # PUBLIC is what gets written into artifacts other machines read, so it
+          # is the canonical name and is never taken from the environment.
+          API_BASE="${GITHUB_SERVER_URL:-$PUBLIC_BASE}"
+          PUBLIC="$PUBLIC_BASE"
           echo "PUBLIC=$PUBLIC" >> "$GITHUB_ENV"
-          echo "API=$PUBLIC/api/v1/repos/${GITHUB_REPOSITORY}" >> "$GITHUB_ENV"
+          echo "API=$API_BASE/api/v1/repos/${GITHUB_REPOSITORY}" >> "$GITHUB_ENV"
 
           if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then
             echo "ref ${GITHUB_REF:-<unset>} is not refs/heads/main — no snapshot from this branch."

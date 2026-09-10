@@ -55,7 +55,11 @@
       unpinnedHash = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
       homepage = "https://github.com/artmsh/accounttray";
-      snapshotMetaUrl = "https://github.com/artmsh/accounttray/releases/download/snapshot/snapshot.json";
+      # The one place the canonical download base is written down. `checks.pins`
+      # asserts both pins start with it, and `update-snapshot` refuses to write a
+      # pin that does not.
+      downloadPrefix = "https://github.com/artmsh/accounttray/releases/download/";
+      snapshotMetaUrl = "${downloadPrefix}snapshot/snapshot.json";
 
       mkAccountTray =
         pkgs:
@@ -200,6 +204,23 @@
             commit=$(jq -er '.commit' <<<"$meta")
             url=$(jq -er '.assets.zip.url' <<<"$meta")
             sha=$(jq -er '.assets.zip.sha256' <<<"$meta")
+
+            # The sidecar is written by the release runner, and a runner whose
+            # GITHUB_SERVER_URL is the instance's internal ROOT_URL will happily
+            # publish a URL only its own LAN can resolve. `checks.pins` would
+            # reject that later with a bare "malformed pin"; catching it here says
+            # what actually went wrong and which side needs the fix.
+            case "$url" in
+              ${lib.escapeShellArg downloadPrefix}*) ;;
+              *)
+                echo "update-snapshot: refusing to pin a non-canonical asset URL" >&2
+                echo "  got:      $url" >&2
+                echo "  expected: ${downloadPrefix}..." >&2
+                echo "  The snapshot workflow published the wrong host. Fix PUBLIC in" >&2
+                echo "  .forgejo/workflows/snapshot.yml and let it republish." >&2
+                exit 1
+                ;;
+            esac
             hash=$(nix hash convert --hash-algo sha256 --to sri "$sha")
 
             jq -n \
@@ -289,7 +310,7 @@
             jq -e '
               (.version | type == "string" and length > 0) and
               (.tag     | type == "string" and length > 0) and
-              (.url     | startswith("https://github.com/artmsh/accounttray/releases/download/")) and
+              (.url     | startswith("${downloadPrefix}")) and
               (.hash    | startswith("sha256-"))
             ' "$1" > /dev/null || { echo "$1: malformed pin" >&2; exit 1; }
           }
