@@ -47,4 +47,16 @@ public enum MonthToDate {
 
     /// Unix seconds, which is what OpenAI's `start_time` takes.
     public static func unixSeconds(_ date: Date) -> Int { Int(date.timeIntervalSince1970) }
+
+    /// The next UTC midnight at or after `date`.
+    ///
+    /// Both cost endpoints bucket by UTC day and every documented example passes day-aligned
+    /// bounds; a mid-afternoon `ending_at` is at best untested and at worst a 400 — which this
+    /// app would then have to read as "the key is not admin-class", the one wrong sentence it must
+    /// never put on a row. Rounding up also keeps today's partial day inside the range.
+    public static func nextDayStart(_ date: Date) -> Date {
+        let dayStart = utc.startOfDay(for: date)
+        if dayStart == date { return date }
+        return utc.date(byAdding: .day, value: 1, to: dayStart) ?? date
+    }
 }

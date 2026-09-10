@@ -25,14 +25,31 @@ public struct OpenAIAPIProvider: APIKeyProvider {
     public func fetchUsage(_ cred: Credential, account _: Account) async throws -> UsageReport {
         guard case let .apiKey(key) = cred else { return UsageReport() }
         let start = MonthToDate.unixSeconds(MonthToDate.start(now()))
-        // limit=31: daily buckets, and a month has at most 31 of them, so one page is the month.
-        guard let url = URL(string: "\(baseURL)/v1/organization/costs?start_time=\(start)&limit=31")
-        else { throw APIKeyError.badURL }
+        // limit=31: daily buckets, and a month has at most 31 of them. The default page size is 7,
+        // so asking for the month explicitly is what keeps the figure from being quietly short.
+        let query = "\(baseURL)/v1/organization/costs?start_time=\(start)&limit=31"
+        guard let url = URL(string: query) else { throw APIKeyError.badURL }
 
         let (data, status) = try await http.send(
             HTTPRequest(method: "GET", url: url, headers: headers(key)))
         if status == 200 {
-            let (amount, currency) = try OpenAICostParser.totalSpend(data)
+            var (amount, currency) = try OpenAICostParser.totalSpend(data)
+            // Belt and braces: if the org's buckets are split further than the day (grouping is
+            // server-side), keep following the cursor. Best-effort, for the same reason as
+            // Anthropic's — page one already settled that this key may read costs.
+            var cursor = OpenAICostParser.nextPage(data)
+            var pages = 1
+            while let token = cursor, pages < PageCursor.maxPages {
+                guard let next = URL(string: "\(query)&page=\(PageCursor.escaped(token))"),
+                      let (more, moreStatus) = try? await http.send(
+                          HTTPRequest(method: "GET", url: next, headers: headers(key))),
+                      moreStatus == 200,
+                      let page = try? OpenAICostParser.totalSpend(more) else { break }
+                amount += page.amount
+                currency = page.currency
+                cursor = OpenAICostParser.nextPage(more)
+                pages += 1
+            }
             let limit = await spendLimit(key)
             return UsageReport(extra: ExtraUsage(
                 isEnabled: true, usedCredits: NSDecimalNumber(decimal: amount).doubleValue,

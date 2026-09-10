@@ -27,4 +27,13 @@ public enum AnthropicCostReportParser {
         }
         return (cents / 100, currency)
     }
+
+    /// The cursor for the next page, when the response says there is one. A month of daily buckets
+    /// can exceed one page, and a page-limited sum is a wrong number that looks right.
+    public static func nextPage(_ data: Data) -> String? {
+        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              (obj["has_more"] as? Bool) == true,
+              let page = obj["next_page"] as? String, !page.isEmpty else { return nil }
+        return page
+    }
 }

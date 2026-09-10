@@ -26,6 +26,14 @@ public enum OpenAICostParser {
         return (total, currency)
     }
 
+    /// The cursor for the next page, when the response says there is one.
+    public static func nextPage(_ data: Data) -> String? {
+        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              (obj["has_more"] as? Bool) == true,
+              let page = obj["next_page"] as? String, !page.isEmpty else { return nil }
+        return page
+    }
+
     public struct SpendLimit: Sendable, Equatable {
         /// The ceiling in whole currency units (the wire value is cents).
         public let amount: Decimal

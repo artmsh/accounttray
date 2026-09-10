@@ -32,15 +32,32 @@ public struct AnthropicAPIProvider: APIKeyProvider {
         guard case let .apiKey(key) = cred else { return UsageReport() }
         let at = now()
         let from = MonthToDate.rfc3339(MonthToDate.start(at))
-        let to = MonthToDate.rfc3339(at)
-        guard let url = URL(string:
-            "\(baseURL)/v1/organizations/cost_report?starting_at=\(from)&ending_at=\(to)&bucket_width=1d")
-        else { throw APIKeyError.badURL }
+        let to = MonthToDate.rfc3339(MonthToDate.nextDayStart(at))
+        let query =
+            "\(baseURL)/v1/organizations/cost_report?starting_at=\(from)&ending_at=\(to)&bucket_width=1d"
+        guard let url = URL(string: query) else { throw APIKeyError.badURL }
 
         let (data, status) = try await http.send(
             HTTPRequest(method: "GET", url: url, headers: headers(key)))
         if status == 200 {
-            let (amount, currency) = try AnthropicCostReportParser.totalSpend(data)
+            var (amount, currency) = try AnthropicCostReportParser.totalSpend(data)
+            // A month can span more buckets than one page holds, and a first-page-only sum is a
+            // wrong number that looks right. Later pages are best-effort: whatever goes wrong on
+            // page two, the key has already proved it is admin-class, so the answer is a slightly
+            // short total, never the "needs an admin key" sentence below.
+            var cursor = AnthropicCostReportParser.nextPage(data)
+            var pages = 1
+            while let token = cursor, pages < PageCursor.maxPages {
+                guard let next = URL(string: "\(query)&page=\(PageCursor.escaped(token))"),
+                      let (more, moreStatus) = try? await http.send(
+                          HTTPRequest(method: "GET", url: next, headers: headers(key))),
+                      moreStatus == 200,
+                      let page = try? AnthropicCostReportParser.totalSpend(more) else { break }
+                amount += page.amount
+                currency = page.currency
+                cursor = AnthropicCostReportParser.nextPage(more)
+                pages += 1
+            }
             return UsageReport(extra: ExtraUsage(
                 isEnabled: true, usedCredits: NSDecimalNumber(decimal: amount).doubleValue,
                 monthlyLimit: nil, currency: currency, label: "Spend · month"))

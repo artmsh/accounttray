@@ -102,6 +102,25 @@ enum Fixtures {
      "has_more":false,"next_page":null}
     """#
 
+    // The same endpoint when the month does not fit one page: `has_more` + a cursor. The docs'
+    // own example carries exactly this, so a first-page-only sum would silently under-report.
+    static let anthropicCostReportPage1 = #"""
+    {"data":[
+      {"starting_at":"2026-09-01T00:00:00Z","ending_at":"2026-09-02T00:00:00Z","results":[
+        {"amount":"123.78912","cost_type":"tokens","currency":"USD",
+         "description":"Claude Opus 5 Usage - Input Tokens","model":"claude-opus-5"},
+        {"amount":"876.21088","cost_type":"tokens","currency":"USD",
+         "description":"Claude Opus 5 Usage - Output Tokens","model":"claude-opus-5"}]}],
+     "has_more":true,"next_page":"page_MjAyNS0wNS0xNFQwMDowMDowMFo="}
+    """#
+
+    static let anthropicCostReportPage2 = #"""
+    {"data":[
+      {"starting_at":"2026-09-02T00:00:00Z","ending_at":"2026-09-03T00:00:00Z","results":[
+        {"amount":"500.00","cost_type":"web_search","currency":"USD","description":"Web Search"}]}],
+     "has_more":false,"next_page":null}
+    """#
+
     // Anthropic GET /v1/models?limit=1
     static let anthropicModels = #"""
     {"data":[{"id":"claude-opus-5","created_at":"2026-07-24T00:00:00Z","display_name":"Claude Opus 5",
@@ -112,6 +131,23 @@ enum Fixtures {
     // Anthropic Admin-API refusal for a workspace-scoped key.
     static let anthropicAdminRefused = #"""
     {"type":"error","error":{"type":"permission_error","message":"This API key is scoped to a workspace"}}
+    """#
+
+    // The same endpoint paged: `has_more` with a cursor, then the last page.
+    static let openaiCostsPage1 = #"""
+    {"object":"page","data":[
+      {"object":"bucket","start_time":1730419200,"end_time":1730505600,"results":[
+        {"object":"organization.costs.result","amount":{"value":1.50,"currency":"usd"},
+         "line_item":null,"project_id":null,"api_key_id":null}]}],
+     "has_more":true,"next_page":"page_AAAAAGdGxdEiJdKOAAAAAGcqsYA="}
+    """#
+
+    static let openaiCostsPage2 = #"""
+    {"object":"page","data":[
+      {"object":"bucket","start_time":1730505600,"end_time":1730592000,"results":[
+        {"object":"organization.costs.result","amount":{"value":2.25,"currency":"usd"},
+         "line_item":null,"project_id":null,"api_key_id":null}]}],
+     "has_more":false,"next_page":null}
     """#
 
     // OpenAI GET /v1/organization/costs — amount.value is in DOLLARS, currency lowercase.

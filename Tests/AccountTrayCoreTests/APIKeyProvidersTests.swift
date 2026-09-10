@@ -11,7 +11,7 @@ private let key = Credential.apiKey("sk-test")
 
 private let anthropicCostURL =
     "https://api.anthropic.com/v1/organizations/cost_report" +
-    "?starting_at=2026-09-01T00:00:00Z&ending_at=2026-09-10T12:00:00Z&bucket_width=1d"
+    "?starting_at=2026-09-01T00:00:00Z&ending_at=2026-09-11T00:00:00Z&bucket_width=1d"
 private let anthropicModelsURL = "https://api.anthropic.com/v1/models?limit=1"
 
 @Test func anthropicAdminKeyReportsMonthToDateSpend() async throws {
@@ -59,6 +59,41 @@ private let anthropicModelsURL = "https://api.anthropic.com/v1/models?limit=1"
     await #expect(throws: APIKeyError.http(429)) {
         _ = try await p.fetchUsage(key, account: Account(provider: .anthropicAPI, email: "work"))
     }
+}
+
+@Test func anthropicSumsEveryPageOfTheMonth() async throws {
+    // Page one alone is $10.00; the month is $15.00. A cursor-blind provider would report the
+    // first figure, which looks entirely plausible and is wrong every day after the first page.
+    let http = StubHTTPClient()
+    http.responses[anthropicCostURL] = .init(status: 200, body: Data(Fixtures.anthropicCostReportPage1.utf8))
+    http.responses[anthropicCostURL + "&page=page_MjAyNS0wNS0xNFQwMDowMDowMFo%3D"] =
+        .init(status: 200, body: Data(Fixtures.anthropicCostReportPage2.utf8))
+    let p = AnthropicAPIProvider(http: http, now: { fixedNow })
+    let report = try await p.fetchUsage(key, account: Account(provider: .anthropicAPI, email: "work"))
+    #expect(report.extra?.usedCredits == 15.00)
+}
+
+@Test func anthropicKeepsThePartialTotalWhenAlaterPageFails() async throws {
+    // The key already proved it is admin-class on page one. A failure after that is a short total,
+    // never the "needs an admin API key" sentence.
+    let http = StubHTTPClient()
+    http.responses[anthropicCostURL] = .init(status: 200, body: Data(Fixtures.anthropicCostReportPage1.utf8))
+    let p = AnthropicAPIProvider(http: http, now: { fixedNow })
+    let report = try await p.fetchUsage(key, account: Account(provider: .anthropicAPI, email: "work"))
+    #expect(report.extra?.usedCredits == 10.00)
+    #expect(report.unavailable.isEmpty)
+}
+
+@Test func anthropicAsksForADayAlignedRange() async throws {
+    // Both bounds land on UTC midnight, as every documented example does: the endpoint buckets by
+    // UTC day, and a mid-day bound is at best untested, at worst a 400 the app would misread.
+    let http = StubHTTPClient()
+    http.responses[anthropicCostURL] = .init(status: 200, body: Data(Fixtures.anthropicCostReport.utf8))
+    let p = AnthropicAPIProvider(http: http, now: { fixedNow })
+    _ = try await p.fetchUsage(key, account: Account(provider: .anthropicAPI, email: "work"))
+    let asked = try #require(http.seen.first)
+    #expect(asked.contains("starting_at=2026-09-01T00:00:00Z"))
+    #expect(asked.contains("ending_at=2026-09-11T00:00:00Z"))
 }
 
 @Test func anthropicValidateAcceptsAWorkspaceHeaderComplaint() async throws {
@@ -121,6 +156,16 @@ private let openaiModelsURL = "https://api.openai.com/v1/models"
     await #expect(throws: APIKeyError.invalidKey) {
         _ = try await p.fetchUsage(key, account: Account(provider: .openaiAPI, email: "work"))
     }
+}
+
+@Test func openAISumsEveryPageOfTheMonth() async throws {
+    let http = StubHTTPClient()
+    http.responses[openaiCostsURL] = .init(status: 200, body: Data(Fixtures.openaiCostsPage1.utf8))
+    http.responses[openaiCostsURL + "&page=page_AAAAAGdGxdEiJdKOAAAAAGcqsYA%3D"] =
+        .init(status: 200, body: Data(Fixtures.openaiCostsPage2.utf8))
+    let p = OpenAIAPIProvider(http: http, now: { fixedNow })
+    let report = try await p.fetchUsage(key, account: Account(provider: .openaiAPI, email: "org"))
+    #expect(report.extra?.usedCredits == 3.75)
 }
 
 // MARK: - OpenRouter
@@ -197,6 +242,15 @@ private let vercelCreditsURL = "https://ai-gateway.vercel.sh/v1/credits"
     #expect(report.extra?.label == "Spend · total")
     #expect(report.extra?.monthlyLimit == nil)   // budgets have no documented REST read
     #expect(report.unavailable.isEmpty)
+}
+
+@Test func vercelNeverTouchesTheMeteredReportEndpoint() async throws {
+    // /v1/report is billed at $5 per 1,000 queries. A refresh loop must never reach for it.
+    let http = StubHTTPClient()
+    http.responses[vercelCreditsURL] = .init(status: 200, body: Data(Fixtures.vercelCredits.utf8))
+    let p = VercelAIGatewayProvider(http: http)
+    _ = try await p.fetchUsage(key, account: Account(provider: .vercelAIGateway, email: "team"))
+    #expect(!http.seen.contains { $0.contains("/v1/report") })
 }
 
 @Test func vercelValidatesOnCreditsNotTheUnauthenticatedModelList() async {

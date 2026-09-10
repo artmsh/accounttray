@@ -46,6 +46,20 @@ public enum APIKeyError: Error, Equatable {
 /// A provider whose whole credential is a pasted API key. The add-account flow calls
 /// `validateKey` before storing anything, so a typo fails in the panel rather than becoming an
 /// account that never reports.
+/// Query-safe form of a pagination cursor. The admin cost APIs hand back base64-ish tokens whose
+/// `+` and `=` would otherwise be read as a space and a separator.
+enum PageCursor {
+    /// How many pages a single month-to-date sum will ever ask for. A calendar month holds at most
+    /// 31 daily buckets, so this is slack, not a policy.
+    static let maxPages = 12
+
+    static func escaped(_ token: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return token.addingPercentEncoding(withAllowedCharacters: allowed) ?? token
+    }
+}
+
 public protocol APIKeyProvider: Provider {
     /// Cheapest authenticated GET the provider offers. Returns normally when the key is good,
     /// throws otherwise. Must not spend tokens.
