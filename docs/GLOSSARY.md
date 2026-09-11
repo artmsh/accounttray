@@ -230,7 +230,8 @@ model](#quota-model) has.
 
 `Window { label, usedPercent, resetsAt }`: one rolling quota period. Claude's keys are `five_hour` →
 `"5h"`, `seven_day` → `"7d"`, plus `seven_day_sonnet` / `seven_day_opus`; unknown or codename keys
-are ignored. Codex maps `primary` → `"5h"`, `secondary` → `"7d"`.
+are ignored. Codex derives `"5h"`, `"7d"` (weekly), or `"30d"` (monthly, for Free ChatGPT plans) from
+the window duration or reset interval.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
 [`parsers/ClaudeUsageParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeUsageParser.swift),
 [`parsers/CodexRateLimitParser.swift`](../Sources/AccountTrayCore/parsers/CodexRateLimitParser.swift)
@@ -241,12 +242,12 @@ Claude's own name for the percentage of a window consumed; it is read straight i
 `Window.usedPercent`. Codex calls the same quantity `used_percent`.
 [`parsers/ClaudeUsageParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeUsageParser.swift)
 
-### 5h / 7d / 1w
+### 5h / 7d / 30d (1w / 1m)
 
-The two windows both windowed providers report. `"5h"` and `"7d"` are the labels the parsers
-produce; the popover's compact row prints the weekly one as **"1w"** (UI-only), and both the row
-view-model and the menu-bar glance select windows by fuzzy label match (`"5"`/`"hour"` and
-`"week"`/`"7"`/`"1w"`), so a renamed provider label still lands in the right slot.
+The windows windowed providers report. `"5h"`, `"7d"`, and `"30d"` are the labels the parsers
+produce; the popover's compact row prints the weekly one as **"1w"** and monthly as **"1m"** (UI-only), and both the row
+view-model and the menu-bar glance select windows by fuzzy label match (`"5"`/`"hour"`,
+`"week"`/`"7"`/`"1w"`, and `"month"`/`"30"`/`"1m"`), so a renamed provider label still lands in the right slot.
 [`Sources/AccountTray/CompactAccountRow.swift`](../Sources/AccountTray/CompactAccountRow.swift),
 [`TrayTheme.swift` (`RowVM`)](../Sources/AccountTray/TrayTheme.swift),
 [`StatusModel.glance(for:)`](../Sources/AccountTray/StatusModel.swift)

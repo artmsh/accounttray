@@ -154,18 +154,20 @@ struct CompactAccountRow: View {
         HStack(alignment: .center, spacing: 10) {
             switch vm.kind {
             case .windowed:
-                CompactMetric(label: "5h", remaining: vm.h5remaining ?? 1,
-                              usedPct: vm.h5usedPct ?? 0)
-                CompactMetric(label: "1w", remaining: vm.weekRemaining ?? 1,
-                              usedPct: vm.weekUsedPct ?? 0)
-                Spacer(minLength: 4)
-                HStack(spacing: 3) {
-                    Image(systemName: "clock")
-                        .font(.system(size: 9.5))
-                    Text(vm.h5reset ?? "—")
+                ForEach(vm.windows.prefix(2)) { win in
+                    CompactMetric(label: win.label, remaining: win.remaining,
+                                  usedPct: win.usedPct)
                 }
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(t.text3)
+                Spacer(minLength: 4)
+                if let reset = vm.primaryReset {
+                    HStack(spacing: 3) {
+                        Image(systemName: "clock")
+                            .font(.system(size: 9.5))
+                        Text(reset)
+                    }
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(t.text3)
+                }
 
             case .balance:
                 (Text("credits ")
@@ -257,19 +259,17 @@ struct AccountDetail: View {
         VStack(spacing: 0) {
             switch vm.kind {
             case .windowed:
-                DetailLine(title: "5-hour window",
-                           reset: "Resets in \(vm.h5reset ?? "—")",
-                           remaining: vm.h5remaining ?? 1,
-                           usedPct: vm.h5usedPct ?? 0,
-                           elapsed: vm.h5elapsed,
-                           note: nil)
-                Rectangle().fill(t.hair).frame(height: 0.5).padding(.horizontal, 14)
-                DetailLine(title: "Weekly window",
-                           reset: "Resets \(vm.weekReset ?? "—")",
-                           remaining: vm.weekRemaining ?? 1,
-                           usedPct: vm.weekUsedPct ?? 0,
-                           elapsed: vm.weekElapsed,
-                           note: nil)
+                ForEach(Array(vm.windows.enumerated()), id: \.element.id) { idx, win in
+                    if idx > 0 {
+                        Rectangle().fill(t.hair).frame(height: 0.5).padding(.horizontal, 14)
+                    }
+                    DetailLine(title: win.title,
+                               reset: win.resetText ?? "—",
+                               remaining: win.remaining,
+                               usedPct: win.usedPct,
+                               elapsed: win.elapsed,
+                               note: nil)
+                }
             case .buckets:
                 ForEach(vm.buckets) { b in
                     DetailLine(title: b.model,

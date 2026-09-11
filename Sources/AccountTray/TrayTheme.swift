@@ -312,22 +312,33 @@ struct RowVM {
         /// account in good standing, so it must not read as `.failed`.
         case unavailable
     }
+    struct WindowVM: Identifiable {
+        let id = UUID()
+        let label: String
+        let title: String
+        let remaining: Double
+        let usedPct: Int
+        let resetText: String?
+        let elapsed: Double?
+    }
     struct BucketVM: Identifiable { let id = UUID(); let model: String; let remaining: Double?; let reset: String }
     struct StaticLimitVM: Identifiable { let id = UUID(); let model: String; let text: String }
 
     let kind: Kind
     let plan: String?
     // windowed (Claude / Codex)
-    let h5remaining: Double?
-    let h5reset: String?
-    let h5usedPct: Int?
-    /// Elapsed share of each window, for the meter's pace mark. Nil when the provider reported no
-    /// reset time — there is then no clock to compare the spend against.
-    let h5elapsed: Double?
-    let weekRemaining: Double?
-    let weekReset: String?
-    let weekUsedPct: Int?
-    let weekElapsed: Double?
+    let windows: [WindowVM]
+    let primaryReset: String?
+
+    var h5remaining: Double? { windows.first?.remaining }
+    var h5reset: String? { primaryReset }
+    var h5usedPct: Int? { windows.first?.usedPct }
+    var h5elapsed: Double? { windows.first?.elapsed }
+    var weekRemaining: Double? { windows.count > 1 ? windows[1].remaining : nil }
+    var weekReset: String? { windows.count > 1 ? windows[1].resetText : nil }
+    var weekUsedPct: Int? { windows.count > 1 ? windows[1].usedPct : nil }
+    var weekElapsed: Double? { windows.count > 1 ? windows[1].elapsed : nil }
+
     // gemini rolling buckets
     let buckets: [BucketVM]
     // gemini optional static RPM/RPD/TPM/TPD ceilings (gcpProject-gated)
@@ -343,35 +354,37 @@ struct RowVM {
     let credits: String?       // "$12.40" balance
     let renews: String?        // next billing date
 
+    static func formatWindow(label: String) -> (compact: String, title: String, isLong: Bool) {
+        let l = label.lowercased()
+        if l.contains("month") || l.contains("30") || l.contains("1m") {
+            return ("1m", "Monthly window", true)
+        } else if l.contains("week") || l.contains("7") || l.contains("1w") {
+            return ("1w", "Weekly window", true)
+        } else if l.contains("5") || l.contains("hour") || l.contains("5h") {
+            return ("5h", "5-hour window", false)
+        } else if l.contains("day") || l.contains("1d") || l.contains("24h") {
+            return ("1d", "Daily window", true)
+        } else {
+            return (label, "\(label) window", false)
+        }
+    }
+
     init(account: Account, result: Result<UsageReport, Error>?, now: Date = Date()) {
         switch result {
         case .none:
             kind = .loading; plan = nil
-            h5remaining = nil; h5reset = nil; h5usedPct = nil; h5elapsed = nil
-            weekRemaining = nil; weekReset = nil; weekUsedPct = nil; weekElapsed = nil
+            windows = []; primaryReset = nil
             buckets = []; staticLimits = []; extra = nil; extraLimit = nil
             extraSpending = false; extraLabel = "Extra"; extraIsOverage = true; notes = []
             credits = nil; renews = nil
         case .failure:
             kind = .failed; plan = nil
-            h5remaining = nil; h5reset = nil; h5usedPct = nil; h5elapsed = nil
-            weekRemaining = nil; weekReset = nil; weekUsedPct = nil; weekElapsed = nil
+            windows = []; primaryReset = nil
             buckets = []; staticLimits = []; extra = nil; extraLimit = nil
             extraSpending = false; extraLabel = "Extra"; extraIsOverage = true; notes = []
             credits = nil; renews = nil
         case .success(let r):
             plan = r.plan
-            // windows: pick a 5-hour-ish and a weekly-ish, else by order.
-            // (element type left to inference to avoid the SwiftUI.Window / Core.Window clash.)
-            let h5 = r.windows.first { w in
-                let l = w.label.lowercased()
-                return ["5", "hour", "5h", "5-hour"].contains { l.contains($0) }
-            } ?? r.windows.first
-            let week = r.windows.first { w in
-                let l = w.label.lowercased()
-                return ["week", "7", "1w", "weekly"].contains { l.contains($0) }
-            } ?? (r.windows.count > 1 ? r.windows[1] : nil)
-
             // money
             // Extra usage reads as spend *against a ceiling*: an enabled account with nothing
             // spent yet still has a limit worth showing, so the figure is gated on `isEnabled`
@@ -406,29 +419,38 @@ struct RowVM {
 
             if !r.windows.isEmpty {
                 kind = .windowed
-                h5remaining = h5.map { 1 - min(max($0.usedPercent / 100, 0), 1) }
-                h5reset = h5.flatMap { $0.resetsAt }.map { Tray.countdown(to: $0, now: now) }
-                h5usedPct = h5.map { Int($0.usedPercent.rounded()) }
-                // Inlined rather than factored into a helper for the same reason the window type
-                // above is left to inference: naming it would mean naming `Window`.
-                h5elapsed = h5.flatMap {
-                    GlanceFormat.elapsedFraction(
-                        resetsAt: $0.resetsAt,
-                        windowSeconds: GlanceFormat.windowSeconds(forLabel: $0.label), now: now)
+                windows = r.windows.map { w in
+                    let (compactLabel, detailTitle, isLong) = Self.formatWindow(label: w.label)
+                    let remaining = 1 - min(max(w.usedPercent / 100, 0), 1)
+                    let usedPct = Int(w.usedPercent.rounded())
+                    let resetText: String?
+                    if let resetDate = w.resetsAt {
+                        if isLong {
+                            resetText = "Resets \(Tray.shortDate(resetDate))"
+                        } else {
+                            resetText = "Resets in \(Tray.countdown(to: resetDate, now: now))"
+                        }
+                    } else {
+                        resetText = nil
+                    }
+                    let elapsed = GlanceFormat.elapsedFraction(
+                        resetsAt: w.resetsAt,
+                        windowSeconds: GlanceFormat.windowSeconds(forLabel: w.label),
+                        now: now)
+                    return WindowVM(
+                        label: compactLabel,
+                        title: detailTitle,
+                        remaining: remaining,
+                        usedPct: usedPct,
+                        resetText: resetText,
+                        elapsed: elapsed)
                 }
-                weekRemaining = week.map { 1 - min(max($0.usedPercent / 100, 0), 1) }
-                weekReset = week.flatMap { $0.resetsAt }.map { Tray.shortDate($0) }
-                weekUsedPct = week.map { Int($0.usedPercent.rounded()) }
-                weekElapsed = week.flatMap {
-                    GlanceFormat.elapsedFraction(
-                        resetsAt: $0.resetsAt,
-                        windowSeconds: GlanceFormat.windowSeconds(forLabel: $0.label), now: now)
-                }
+                let primaryDate = (r.windows.first { !Self.formatWindow(label: $0.label).isLong } ?? r.windows.first)?.resetsAt
+                primaryReset = primaryDate.map { Tray.countdown(to: $0, now: now) }
                 buckets = []; staticLimits = []
             } else if !r.buckets.isEmpty {
                 kind = .buckets
-                h5remaining = nil; h5reset = nil; h5usedPct = nil; h5elapsed = nil
-                weekRemaining = nil; weekReset = nil; weekUsedPct = nil; weekElapsed = nil
+                windows = []; primaryReset = nil
                 buckets = r.buckets.map {
                     BucketVM(model: $0.model, remaining: $0.remainingFraction,
                              reset: Tray.countdown(to: $0.resetsAt, now: now))
@@ -446,8 +468,7 @@ struct RowVM {
                 else if extra != nil { kind = .spend }
                 else if !notes.isEmpty { kind = .unavailable }
                 else { kind = .balance }
-                h5remaining = nil; h5reset = nil; h5usedPct = nil; h5elapsed = nil
-                weekRemaining = nil; weekReset = nil; weekUsedPct = nil; weekElapsed = nil
+                windows = []; primaryReset = nil
                 buckets = []; staticLimits = []
             }
         }

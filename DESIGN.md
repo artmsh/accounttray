@@ -638,7 +638,8 @@ has two independent width drivers, the same class of fight documented for the po
 same 1 pt boundary — punched with `.blendMode(.destinationOut)` inside a `.compositingGroup()`
 rather than painted, because the popover's ground is translucent material and no "divider colour"
 is right against it. A window that looks alarming in the menu bar has to look alarming when the
-popover is opened to find out why. `RowVM.h5elapsed` / `.weekElapsed` carry the mark; Gemini's
+popover is opened to find out why. `RowVM.windows` carry each window's elapsed mark
+(5h, 7d/1w, 30d/1m for Free ChatGPT plans); Gemini's
 rolling buckets report no window length, so they pass nil and stay the plain two-part meter.
 
 ### Extra-usage line

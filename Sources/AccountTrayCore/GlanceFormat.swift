@@ -11,9 +11,10 @@ public enum GlanceFormat {
     /// Fallback length of the rolling window the glance tracks (Claude's 5-hour window).
     public static let defaultWindowSeconds: TimeInterval = 5 * 3600
 
-    /// Window length implied by a provider's label ("5h", "1 week"), else `defaultWindowSeconds`.
+    /// Window length implied by a provider's label ("5h", "1 week", "30d"), else `defaultWindowSeconds`.
     public static func windowSeconds(forLabel label: String) -> TimeInterval {
         let l = label.lowercased()
+        if l.contains("month") || l.contains("1m") || l.contains("30d") { return 30 * 24 * 3600 }
         if l.contains("week") || l.contains("1w") || l.contains("7d") { return 7 * 24 * 3600 }
         if let n = firstNumber(in: l), n > 0, n <= 24 { return n * 3600 }
         return defaultWindowSeconds

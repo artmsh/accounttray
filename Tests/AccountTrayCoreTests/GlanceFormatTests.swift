@@ -91,6 +91,9 @@ final class GlanceFormatTests: XCTestCase {
         XCTAssertEqual(GlanceFormat.windowSeconds(forLabel: "5-hour"), 5 * 3600)
         XCTAssertEqual(GlanceFormat.windowSeconds(forLabel: "1w"), 7 * 24 * 3600)
         XCTAssertEqual(GlanceFormat.windowSeconds(forLabel: "weekly"), 7 * 24 * 3600)
+        XCTAssertEqual(GlanceFormat.windowSeconds(forLabel: "30d"), 30 * 24 * 3600)
+        XCTAssertEqual(GlanceFormat.windowSeconds(forLabel: "1m"), 30 * 24 * 3600)
+        XCTAssertEqual(GlanceFormat.windowSeconds(forLabel: "monthly"), 30 * 24 * 3600)
         XCTAssertEqual(GlanceFormat.windowSeconds(forLabel: "session"), GlanceFormat.defaultWindowSeconds)
     }
 }
