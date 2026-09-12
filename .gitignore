@@ -19,6 +19,7 @@ DerivedData/
 *.p8
 
 .agents/
+.graff/
 skills-lock.json
 
 # CI/release scratch (produced by the workflows, never committed)

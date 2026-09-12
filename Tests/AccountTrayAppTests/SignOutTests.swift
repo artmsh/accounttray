@@ -173,3 +173,31 @@ final class AccountIdentityTests: XCTestCase {
         XCTAssertEqual(model.config.accounts.count, 2)
     }
 }
+
+/// Switching Codex must only replace its auth file. The model's switch writer is explicitly
+/// scoped to the provider-native store passed to the model, never the app's global native store.
+@MainActor
+final class SwitchIsolationTests: XCTestCase {
+    func testSwitchingCodexLeavesClaudeNativeCredentialIntact() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("switch-isolation-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let nativeStore = InMemorySecretStore()
+        let claudeNative = Data(#"{"claudeAiOauth":{"accessToken":"claude-cli"}}"#.utf8)
+        try nativeStore.set(claudeNative, service: "Claude Code-credentials", account: NSUserName())
+
+        let codex = Account(provider: .codex, email: "codex@example.com")
+        let pool = KeychainPool(store: nativeStore)
+        try pool.save(.codex(CodexCred(accessToken: "access", accountId: "account",
+                                       idToken: "id", refreshToken: "refresh", lastRefresh: "now")),
+                      for: codex)
+        let writer = ActiveAccountWriter(secretStore: nativeStore,
+                                         codexAuthURL: root.appendingPathComponent(".codex/auth.json"))
+        let model = StatusModel(secretStore: nativeStore,
+                                configURL: root.appendingPathComponent("config.json"),
+                                providers: [:], nativeStore: nativeStore, writer: writer)
+
+        XCTAssertTrue(model.switchTo(codex))
+        XCTAssertEqual(nativeStore.get(service: "Claude Code-credentials", account: NSUserName()), claudeNative)
+    }
+}

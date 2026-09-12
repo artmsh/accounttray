@@ -32,7 +32,7 @@ final class StatusModel: ObservableObject {
     /// instead of the user's own Keychain/vault and `~/.config/account-tray/config.json`.
     private let pool: KeychainPool
     private let configURL: URL
-    private let writer = ActiveAccountWriter(secretStore: AppEnv.nativeStore)
+    private let writer: ActiveAccountWriter
     private let alertCoordinator = AlertCoordinator(delivery: SystemNotificationDelivery.shared)
     private var timer: Timer?
 
@@ -49,11 +49,13 @@ final class StatusModel: ObservableObject {
     init(secretStore: SecretStore = AppEnv.secretStore,
          configURL: URL = AppEnv.configURL,
          providers: [ProviderID: any Provider] = ProviderRegistry.all(),
-         nativeStore: SecretStore = AppEnv.nativeStore) {
+         nativeStore: SecretStore = AppEnv.nativeStore,
+         writer: ActiveAccountWriter? = nil) {
         let pool = KeychainPool(store: secretStore)
         self.pool = pool
         self.configURL = configURL
         self.providers = providers
+        self.writer = writer ?? ActiveAccountWriter(secretStore: nativeStore)
         self.detector = ActiveDetector(pool: pool, nativeStore: nativeStore)
     }
 
