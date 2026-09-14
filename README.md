@@ -112,9 +112,9 @@ Or build from source:
 The usage window reads `~/.claude/projects/**.jsonl`, `~/.codex/sessions/**.jsonl` and
 `~/.gemini/tmp/*/chats/*.jsonl` directly — nothing is sent anywhere. The last of those is the legacy
 Gemini CLI's log, so its row is labelled "Gemini CLI (legacy)"; Antigravity's own sessions are not
-read yet. The first scan reads every
-transcript (a few gigabytes takes about a minute); results are cached per file by size+mtime in
-`~/.config/account-tray/usage-stats-cache.json`, so later opens are incremental and near-instant.
+read yet. The first scan reads every transcript (a few gigabytes takes about a minute); results
+are cached per file by size+mtime in `~/.config/account-tray/usage-stats-cache.json`, so later
+opens are incremental and near-instant.
 
 Cost is **API-equivalent** — what the tokens would bill at published list prices, not what a
 subscription actually charged. Anthropic rates are built in (and Claude Code's own recorded
