@@ -211,6 +211,13 @@ private func write(_ lines: [String], to url: URL) throws {
 
 // MARK: - Gemini chats
 
+/// The stats row is fed by Gemini CLI's own logs under `~/.gemini/tmp`, not by Antigravity, so it
+/// must not borrow the provider's new display name. The raw value is the usage-cache key and stays.
+@Test func geminiStatsRowIsLabelledAsTheLegacyCLIItReads() {
+    #expect(AgentCLI.geminiCLI.displayName == "Gemini CLI (legacy)")
+    #expect(AgentCLI.geminiCLI.rawValue == "geminiCLI")
+}
+
 @Test func geminiDedupesRecordsAndFoldsThinkingIntoOutput() throws {
     let dir = try tempDir("gemini")
     defer { try? FileManager.default.removeItem(at: dir) }

@@ -99,8 +99,11 @@ struct SettingsView: View {
                     sectionLabel("CREDENTIAL STORE")
                     credentialStoreSection(t)
 
-                    Text("AccountTray v\(Self.appVersion)")
+                    // Selectable: this is the line a bug report quotes, and retyping a sha is
+                    // where it goes wrong.
+                    Text("AccountTray \(Self.appVersion)")
                         .font(.system(size: 10.5)).foregroundStyle(t.text3)
+                        .textSelection(.enabled)
                         .padding(.horizontal, 14).padding(.top, 16)
                 }
                 .padding(.bottom, 14)
@@ -117,12 +120,14 @@ struct SettingsView: View {
         }
     }
 
-    /// Version stamped into the bundle: the single VERSION integer, plus the short sha when this
-    /// is a rolling snapshot build. "dev" when run unbundled. See `AccountTrayCore.displayVersion`.
+    /// Version stamped into the bundle: "v" and the single VERSION integer, plus the build id and
+    /// short sha when this is a rolling snapshot build. "dev" when run unbundled. See
+    /// `AccountTrayCore.displayVersion`.
     static var appVersion: String {
         let info = Bundle.main.infoDictionary
         return AccountTrayCore.displayVersion(
             short: info?["CFBundleShortVersionString"] as? String,
+            build: info?["CFBundleVersion"] as? String,
             snapshotCommit: info?["ATSnapshotCommit"] as? String)
     }
 

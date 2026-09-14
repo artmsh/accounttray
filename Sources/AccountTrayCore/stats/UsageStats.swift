@@ -8,7 +8,9 @@ public enum AgentCLI: String, Codable, Sendable, CaseIterable {
         switch self {
         case .claudeCode: return "Claude Code"
         case .codex:      return "Codex"
-        case .geminiCLI:  return "Gemini CLI"
+        // The logs read are Gemini CLI's own (`~/.gemini/tmp`), which Antigravity does not write,
+        // so the row keeps the CLI's name rather than the provider's new one.
+        case .geminiCLI:  return "Gemini CLI (legacy)"
         }
     }
 }

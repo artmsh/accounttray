@@ -169,7 +169,9 @@ struct ProviderInfo {
         // the same value, and one brand having two hexes in one app is how they drift apart.
         case .claude:   return .init(name: "Claude Code", mark: "C", fill: AnyShapeStyle(Color(hex: 0xD97757)))
         case .codex:    return .init(name: "Codex",       mark: "X", fill: AnyShapeStyle(Color(hex: 0x0E8F73)))
-        case .gemini:   return .init(name: "Gemini CLI",  mark: "G",
+        // Shown as Antigravity, Google's replacement for Gemini CLI; the persisted id stays `gemini`
+        // (see ProviderID). The mark stays "G": marks are unique per provider, and "A" is taken.
+        case .gemini:   return .init(name: "Antigravity", mark: "G",
             fill: AnyShapeStyle(LinearGradient(colors: [Color(hex: 0x4385F4), Color(hex: 0x9B6FD0)],
                                                startPoint: .topLeading, endPoint: .bottomTrailing)))
         case .deepseek: return .init(name: "DeepSeek",    mark: "D", fill: AnyShapeStyle(Color(hex: 0x4D6BFE)))

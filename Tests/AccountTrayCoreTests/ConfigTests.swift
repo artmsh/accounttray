@@ -97,3 +97,48 @@ import Foundation
     #expect(again.accounts.map(\.email) == ["a@b.com", "c@d.com"])
     #expect(again.unreadableAccounts.count == 1)
 }
+
+/// The Gemini provider is *shown* as Antigravity, but `gemini` is persisted in four places — the
+/// config entry, the pool key, the credential envelope tag and the alert-state key. A config and a
+/// pool item written before the rename must still come back as the same, signed-in account: a
+/// renamed raw value would route the entry to `unreadableAccounts` and the account would vanish.
+@Test func preRenameGeminiAccountStillLoadsWithItsCredential() throws {
+    let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("cfg-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let json = #"""
+    {"refreshIntervalSec":300,"alertsEnabled":true,
+     "accounts":[{"provider":"gemini","email":"g@example.com","gcpProject":"proj-1"}]}
+    """#
+    try Data(json.utf8).write(to: tmp)
+
+    let cfg = try AppConfig.load(from: tmp)
+    #expect(cfg.unreadableAccounts.isEmpty)
+    let account = try #require(cfg.accounts.first)
+    #expect(account == Account(provider: .gemini, email: "g@example.com", gcpProject: "proj-1"))
+    #expect(account.poolKey == "gemini:g@example.com")
+
+    // The credential envelope exactly as a pre-rename build wrote it.
+    let store = InMemorySecretStore()
+    let envelope = #"""
+    {"tag":"gemini","v":{"accessToken":"AT","refreshToken":"RT","idToken":"ID",
+     "expiryDate":1,"scope":"s","tokenType":"Bearer"}}
+    """#
+    try store.set(Data(envelope.utf8), service: KeychainPool.service, account: "gemini:g@example.com")
+    guard case let .gemini(cred) = KeychainPool(store: store).load(for: account) else {
+        Issue.record("pre-rename gemini credential did not load"); return
+    }
+    #expect(cred.refreshToken == "RT")
+
+    // Alert state recorded before the rename keeps applying to the same metric.
+    let metric = AlertMetric(provider: .gemini, poolKey: account.poolKey, displayLabel: "g@example.com",
+                             metricId: "gemini-flash", metricName: "gemini-flash",
+                             kind: .remainingFraction(0.5, resetAt: nil))
+    #expect(AlertState().key(for: metric) == "gemini\u{0}gemini:g@example.com\u{0}gemini-flash")
+
+    // And a save writes the entry back under the same raw value.
+    try cfg.save(to: tmp)
+    let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: tmp)) as? [String: Any]
+    let savedAccounts = try #require(saved?["accounts"] as? [[String: Any]])
+    #expect(savedAccounts.map { $0["provider"] as? String } == ["gemini"])
+}

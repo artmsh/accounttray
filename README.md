@@ -7,7 +7,7 @@
 
 A native macOS menu-bar "quota cockpit" for people juggling multiple AI-coding accounts.
 Track plan, quota windows (5h / daily / weekly / monthly) + reset timings, extra usage / spend / balance, and the active
-account across **Claude Code**, **Codex**, **Gemini CLI**, **DeepSeek**, and the API-key accounts —
+account across **Claude Code**, **Codex**, **Antigravity**, **DeepSeek**, and the API-key accounts —
 **Anthropic API**, **OpenAI API**, **OpenRouter** and **Vercel AI Gateway** — and hot-swap the
 active Claude / Codex account when one taps out.
 
@@ -23,7 +23,7 @@ the notch, where it cannot be photographed):
 ![Menu-bar glance](docs/screenshots/glance.png)
 
 Switching swaps live credentials, so it asks first; usage that just reset surfaces as a toast.
-Gemini shows its rolling per-model buckets, DeepSeek its pay-as-you-go balance, and accounts
+Antigravity shows its rolling per-model buckets, DeepSeek its pay-as-you-go balance, and accounts
 without a token yet read as "unavailable":
 
 ![States](docs/screenshots/states.png)
@@ -40,7 +40,8 @@ without a token yet read as "unavailable":
 - **Confirmed switching** — flip the active Claude / Codex account; a confirm step guards the
   live-credential swap, then a toast confirms.
 - **In-app OAuth** — add an account → browser hand-off → token captured into the macOS Keychain
-  (Claude manual-code, Codex / Gemini loopback).
+  (Claude manual-code, Codex / Antigravity loopback). On macOS 15+ the email field suggests the
+  addresses your other accounts already use, minus the ones the chosen provider already has.
 - **API keys** — paste a key for DeepSeek, the Anthropic or OpenAI platform API, OpenRouter or
   Vercel AI Gateway; every one but DeepSeek is verified against the provider before it is stored,
   so a typo fails in the panel instead of becoming an account that never reports.
@@ -77,8 +78,8 @@ curl -s https://github.com/artmsh/accounttray/releases/download/snapshot/snapsho
 ```
 
 The snapshot is marked pre-release, so `releases/latest` keeps pointing at the newest `v<N>`.
-Settings shows a snapshot build as `AccountTray v4 (snapshot 2ed4ef6)` where a released one
-just shows `AccountTray v4`.
+Settings shows a snapshot build as `AccountTray v5 · build 5.96 (snapshot 2ed4ef6)` — the same build
+number the snapshot release is titled with — where a released one just shows `AccountTray v5`.
 It is replaced in place on each push, so expect a download 404 for the few seconds of the
 re-upload. A publish that fails mid-way leaves the channel empty or partly uploaded until the run is
 re-run or the next green push to `main` replaces it; `snapshot.json` is uploaded last, so its
@@ -113,9 +114,11 @@ Or build from source:
 ## Usage stats
 
 The usage window reads `~/.claude/projects/**.jsonl`, `~/.codex/sessions/**.jsonl` and
-`~/.gemini/tmp/*/chats/*.jsonl` directly — nothing is sent anywhere. The first scan reads every
-transcript (a few gigabytes takes about a minute); results are cached per file by size+mtime in
-`~/.config/account-tray/usage-stats-cache.json`, so later opens are incremental and near-instant.
+`~/.gemini/tmp/*/chats/*.jsonl` directly — nothing is sent anywhere. The last of those is the legacy
+Gemini CLI's log, so its row is labelled "Gemini CLI (legacy)"; Antigravity's own sessions are not
+read yet. The first scan reads every transcript (a few gigabytes takes about a minute); results
+are cached per file by size+mtime in `~/.config/account-tray/usage-stats-cache.json`, so later
+opens are incremental and near-instant.
 
 Cost is **API-equivalent** — what the tokens would bill at published list prices, not what a
 subscription actually charged. Anthropic rates are built in (and Claude Code's own recorded
@@ -142,7 +145,7 @@ pool. A Claude account that is also Claude Code's current login is never refresh
 it: AccountTray adopts Claude Code's newer tokens instead, and when both copies have expired it
 refreshes once and writes the new pair back into Claude Code's item.
 
-**Gemini project quota (optional, config.json only):** set `gcpProject` on a Gemini account entry
+**Antigravity project quota (optional, config.json only):** set `gcpProject` on an Antigravity account entry
 to add a static RPM/RPD/TPM/TPD panel — GCP-project ceilings from `serviceusage.googleapis.com`,
 distinct from the rolling per-model quota shown by default. Needs the account's Google identity
 to have `roles/serviceusage.serviceUsageConsumer` on that project; a `403` there just omits the
@@ -151,11 +154,15 @@ panel (not an error).
 {"provider": "gemini", "email": "you@example.com", "gcpProject": "your-gcp-project-id"}
 ```
 
+Antigravity is Google's replacement for Gemini CLI, and the rename is display-only: the account is
+still stored under the `gemini` provider id (config, Keychain pool key, alert state), so existing
+accounts carry over untouched, and it still signs in and reads quota the way Gemini CLI did.
+
 | Provider | Quota source | Switchable |
 |----------|--------------|:----------:|
 | Claude Code | `/api/oauth/usage` + `/profile` (5h / 1w windows + extra usage) | ✅ |
 | Codex | live `chatgpt.com/backend-api/wham/usage` (+ `/wham/rate-limit-reset-credits` when resets are banked), else local `~/.codex/logs_2.sqlite` rate-limits | ✅ |
-| Gemini CLI | `cloudcode-pa…:retrieveUserQuota` rolling buckets | — |
+| Antigravity | `cloudcode-pa…:retrieveUserQuota` rolling buckets | — |
 | DeepSeek | `api.deepseek.com/user/balance` (pay-as-you-go) | — |
 | Anthropic API | `/v1/organizations/cost_report` month-to-date spend — **admin credential only**; a plain key reports none | — |
 | OpenAI API | `/v1/organization/costs` + `/spend_limit` month-to-date spend against the enforced cap — **admin key only** | — |

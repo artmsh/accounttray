@@ -650,7 +650,7 @@ same 1 pt boundary — punched with `.blendMode(.destinationOut)` inside a `.com
 rather than painted, because the popover's ground is translucent material and no "divider colour"
 is right against it. A window that looks alarming in the menu bar has to look alarming when the
 popover is opened to find out why. `RowVM.windows` carry each window's elapsed mark
-(5h, 7d/1w, 30d/1m for Free ChatGPT plans); Gemini's
+(5h, 7d/1w, 30d/1m for Free ChatGPT plans); Antigravity's
 rolling buckets report no window length, so they pass nil and stay the plain two-part meter.
 
 ### Window titles and countdowns
@@ -729,6 +729,15 @@ OpenRouter inference key with spend on it. Deliberately the least conspicuous li
 in the row: nothing is broken, nothing will change until the user swaps the key, and it must not be
 mistaken for the amber `.failed` row ("unavailable — re-login"), which asks for action of a kind this
 one does not.
+
+### Add-account email suggestions
+
+The email field offers the addresses existing accounts already use, through the system completion
+menu (`textInputSuggestions`, macOS 15+), not a custom-drawn dropdown: the panel sits in a fixed-size
+Settings window, and a list of our own would either be clipped by it or need to resize it — the
+resize path is where the `NSHostingController` crashes live. Rows are the bare address, in the
+system menu's own style. An address the chosen provider already has is left out rather than shown disabled:
+picking it would re-authenticate that account, not add one. Below macOS 15 the field is unchanged.
 
 ### Reviewing it
 

@@ -209,7 +209,7 @@ public final class AlertCoordinator: Sendable {
         switch p {
         case .claude:   return "Claude Code"
         case .codex:    return "Codex"
-        case .gemini:   return "Gemini CLI"
+        case .gemini:   return "Antigravity"
         case .deepseek: return "DeepSeek"
         case .anthropicAPI: return "Anthropic API"
         case .openaiAPI: return "OpenAI API"
