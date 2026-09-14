@@ -70,12 +70,18 @@ public protocol APIKeyProvider: Provider {
 /// the "every provider id has a provider" invariant is testable without building a `StatusModel`
 /// (which reaches for the real keychain).
 ///
-/// `http` and `locations` are parameters so the app target's test defaults can build the real
-/// registry without it reaching the network or the user's CLI files.
+/// The stores are required, not defaulted. `ClaudeProvider` writes rotated tokens back, and the
+/// registry used to build it over a default `KeychainPool()` — the raw keychain — while the app
+/// read its pool from `AppEnv.secretStore`, the vault when one is configured. The rotated pair
+/// landed where nothing read it, the vault kept the spent refresh token, and the next "Use"
+/// installed that dead token into Claude Code (#13). Pass the same pool store the app reads.
+/// `http` and `locations` are parameters so tests can build the real registry offline.
 public enum ProviderRegistry {
-    public static func all(http: HTTPClient = URLSessionHTTPClient(),
+    public static func all(poolStore: SecretStore, nativeStore: SecretStore,
+                           http: HTTPClient = URLSessionHTTPClient(),
                            locations: NativeLocations = .standard) -> [ProviderID: any Provider] {
-        [.claude: ClaudeProvider(http: http),
+        [.claude: ClaudeProvider(http: http, pool: KeychainPool(store: poolStore),
+                                 nativeStore: nativeStore, locations: locations),
          .codex: CodexProvider(usageStore: CodexUsageStore(dbPath: locations.codexLogsPath),
                                http: http, authURL: locations.codexAuthURL),
          .gemini: GeminiProvider(http: http), .deepseek: DeepSeekProvider(http: http),

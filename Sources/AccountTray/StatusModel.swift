@@ -49,7 +49,8 @@ final class StatusModel: ObservableObject {
     /// outlives the assertions. Under `swift test` the `AppEnv` defaults are already throwaway;
     /// pass an empty registry to keep a test's refresh inert.
     ///
-    /// `providers: nil` builds the real registry over the injected `http` and `locations`.
+    /// `providers: nil` builds the real registry over the injected stores, `http` and `locations` —
+    /// over `secretStore` in particular, so a refreshed token lands in the pool this model reads.
     init(secretStore: SecretStore = AppEnv.secretStore,
          configURL: URL = AppEnv.configURL,
          providers: [ProviderID: any Provider]? = nil,
@@ -60,7 +61,8 @@ final class StatusModel: ObservableObject {
         let pool = KeychainPool(store: secretStore)
         self.pool = pool
         self.configURL = configURL
-        self.providers = providers ?? ProviderRegistry.all(http: http, locations: locations)
+        self.providers = providers ?? ProviderRegistry.all(poolStore: secretStore, nativeStore: nativeStore,
+                                                           http: http, locations: locations)
         self.writer = ActiveAccountWriter(secretStore: nativeStore, locations: locations)
         self.detector = ActiveDetector(pool: pool, nativeStore: nativeStore, http: http, locations: locations)
         self.alertCoordinator = AlertCoordinator(store: AlertStateStore(url: alertStateURL),

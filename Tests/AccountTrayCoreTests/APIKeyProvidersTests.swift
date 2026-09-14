@@ -325,7 +325,7 @@ private let vercelCreditsURL = "https://ai-gateway.vercel.sh/v1/credits"
 // MARK: - Wiring
 
 @Test func everyProviderIDHasAProvider() {
-    let all = ProviderRegistry.all()
+    let all = ProviderRegistry.all(poolStore: InMemorySecretStore(), nativeStore: InMemorySecretStore(), http: OfflineHTTPClient())
     for id in ProviderID.allCases {
         #expect(all[id]?.id == id, "no provider registered for \(id.rawValue)")
     }
@@ -336,7 +336,7 @@ private let vercelCreditsURL = "https://ai-gateway.vercel.sh/v1/credits"
         let cap = ProviderCapability.of(id)
         #expect(!cap.supportsOAuth)
         #expect(!cap.supportsSwitch)
-        #expect(ProviderRegistry.all()[id] is any APIKeyProvider)
+        #expect(ProviderRegistry.all(poolStore: InMemorySecretStore(), nativeStore: InMemorySecretStore(), http: OfflineHTTPClient())[id] is any APIKeyProvider)
     }
 }
 

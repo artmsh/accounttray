@@ -25,14 +25,15 @@ final class TestSandbox {
     var locations: NativeLocations { .sandbox(root) }
     var pool: KeychainPool { KeychainPool(store: poolStore) }
 
-    /// `providers: nil` means the real registry, built by the model over this sandbox.
-    func model(providers: [ProviderID: any Provider]? = [:]) -> StatusModel {
+    /// `providers: nil` means the real registry, built by the model over this sandbox; `http`
+    /// replaces the sandbox's stub for it and for active-account detection.
+    func model(providers: [ProviderID: any Provider]? = [:], http: HTTPClient? = nil) -> StatusModel {
         StatusModel(secretStore: poolStore,
                     configURL: root.appendingPathComponent("config.json"),
                     providers: providers,
                     nativeStore: nativeStore,
                     locations: locations,
-                    http: http,
+                    http: http ?? self.http,
                     alertStateURL: root.appendingPathComponent("alert-state.json"))
     }
 

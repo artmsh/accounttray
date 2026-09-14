@@ -145,7 +145,9 @@ passes `state` only, no challenge or verifier. Note that the "waiting for browse
 ### provider
 
 The `Provider` protocol: `fetchUsage(_:account:)` returning a [usage report](#usage-report), plus
-`currentActiveEmail()`. Implementations may refresh tokens as a side effect.
+`currentActiveEmail()`. Implementations may refresh tokens as a side effect — for Claude, under the
+[shared grant](#shared-grant) rules, into the pool store `ProviderRegistry.all(poolStore:…)` was
+given, which must be the one the app reads.
 [`Sources/AccountTrayCore/Provider.swift`](../Sources/AccountTrayCore/Provider.swift)
 
 ### provider id
@@ -392,6 +394,20 @@ Replacing only the `claudeAiOauth` sub-object of the Claude CLI's keychain blob 
 sibling key (notably `mcpOAuth`). A present-but-non-JSON blob throws `malformedExistingBlob` rather
 than being overwritten.
 [`Sources/AccountTrayCore/ClaudeMerge.swift`](../Sources/AccountTrayCore/ClaudeMerge.swift)
+
+### shared grant
+
+What a Claude "Use" leaves behind: the pooled credential and Claude Code's keychain item are one
+OAuth grant with one current refresh token, and a refresh token is spent by exchanging it. So when a
+pooled Claude token nears expiry, `ClaudeProvider` first reads Claude Code's item. If it holds this
+account's grant — the same refresh token, or a different fresh pair that `/api/oauth/profile` says
+is this account's, or an expired one the [two markers](#two-marker-resolution) attribute to it — a
+fresh pair is **adopted** into the pool with no exchange (Claude Code owns rotation), and an expired
+one is exchanged using Claude Code's token and **written back** only if the item still holds that
+token. Only a grant Claude Code does not hold is exchanged from the pool. Each refresh token is
+exchanged at most once per process (`RefreshLedger`), however many refreshes overlap, and a pair
+the pool store refused to save is held and saved on a later refresh rather than lost.
+[`Sources/AccountTrayCore/providers/ClaudeProvider.swift`](../Sources/AccountTrayCore/providers/ClaudeProvider.swift)
 
 ### CLI marker
 

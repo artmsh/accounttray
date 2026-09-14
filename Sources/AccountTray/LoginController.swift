@@ -68,7 +68,8 @@ final class LoginController {
     /// cheapest authenticated GET, so a mistyped key fails in the panel instead of becoming an
     /// account that silently never reports.
     func loginAPIKey(provider: ProviderID, email: String, apiKey: String) async throws {
-        guard let p = ProviderRegistry.all()[provider] as? any APIKeyProvider
+        guard let p = ProviderRegistry.all(poolStore: AppEnv.secretStore, nativeStore: AppEnv.nativeStore,
+                                     http: AppEnv.http, locations: AppEnv.nativeLocations)[provider] as? any APIKeyProvider
         else { throw LoginError.notAnAPIKeyProvider }
         try await p.validateKey(apiKey)
         try pool.save(.apiKey(apiKey), for: Account(provider: provider, email: email))
