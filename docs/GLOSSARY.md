@@ -231,7 +231,9 @@ model](#quota-model) has.
 `Window { label, usedPercent, resetsAt }`: one rolling quota period. Claude's keys are `five_hour` →
 `"5h"`, `seven_day` → `"7d"`, plus `seven_day_sonnet` / `seven_day_opus`; unknown or codename keys
 are ignored. Codex derives `"5h"`, `"7d"` (weekly), or `"30d"` (monthly, for Free ChatGPT plans) from
-the window duration or reset interval.
+the window *length* (`limit_window_seconds` / `window_minutes`); with no length on the wire the slot
+keeps its default label (`primary` → 5h, `secondary` → 7d). `reset_after_seconds` is never used for
+the label — it is time remaining, and a monthly window with ten days left would read as weekly.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
 [`parsers/ClaudeUsageParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeUsageParser.swift),
 [`parsers/CodexRateLimitParser.swift`](../Sources/AccountTrayCore/parsers/CodexRateLimitParser.swift)
@@ -245,17 +247,29 @@ Claude's own name for the percentage of a window consumed; it is read straight i
 ### 5h / 7d / 30d (1w / 1m)
 
 The windows windowed providers report. `"5h"`, `"7d"`, and `"30d"` are the labels the parsers
-produce; the popover's compact row prints the weekly one as **"1w"** and monthly as **"1m"** (UI-only), and both the row
-view-model and the menu-bar glance select windows by fuzzy label match (`"5"`/`"hour"`,
-`"week"`/`"7"`/`"1w"`, and `"month"`/`"30"`/`"1m"`), so a renamed provider label still lands in the right slot.
+produce; the popover's compact row prints the weekly one as **"1w"** and monthly as **"1m"** (UI-only).
+Every reader of a label goes through one [window period](#window-period), so the row view-model, the
+pace length and the menu-bar glance cannot disagree about what a label means.
 [`Sources/AccountTray/CompactAccountRow.swift`](../Sources/AccountTray/CompactAccountRow.swift),
 [`TrayTheme.swift` (`RowVM`)](../Sources/AccountTray/TrayTheme.swift),
 [`StatusModel.glance(for:)`](../Sources/AccountTray/StatusModel.swift)
 
+### window period
+
+`WindowPeriod(label:)`: what a window label says — its `length` (`.hours(n)`, `.day`, `.week`,
+`.month`, or nil for an unknown label) and its model `scope` ("Sonnet" in `"7d Sonnet"`, nil for a
+plan-wide window). It supplies `seconds` (the pace length) and `compactLabel` ("5h", "1d", "1w",
+"1m"). The detail panel titles a scoped window by its model — "Weekly · Sonnet", "Weekly · Opus" —
+beside the plain "Weekly window", because Claude reports all three.
+[`Sources/AccountTrayCore/WindowPeriod.swift`](../Sources/AccountTrayCore/WindowPeriod.swift),
+[`RowVM.formatWindow`](../Sources/AccountTray/TrayTheme.swift)
+
 ### reset time
 
 `Window.resetsAt` / `Bucket.resetsAt`: the instant the period rolls over. Claude and Gemini give an
-ISO timestamp; Codex gives `reset_at` (unix epoch) or, failing that, `now + reset_after_seconds`.
+ISO timestamp; Codex gives a unix epoch — `resets_at` in current CLI rollouts, `reset_at` in older log
+rows and `/wham/usage` — or, failing both, `now + reset_after_seconds`. Countdowns switch to days past
+a day ("29d 8h", in the row and in alert bodies) so a monthly reset never reads as "704h 33m".
 Absent reset time means no [pace](#pace-mark) can be computed — the code drops the pace rather than
 guessing one.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
@@ -537,7 +551,8 @@ spending runs hot.
 
 The position of the elapsed-time fraction on a meter, i.e. the boundary of the `gap`.
 `GlanceFormat.elapsedFraction` derives it from the reset time and a window length inferred from the
-label (`windowSeconds(forLabel:)`: "week"/"7d" → 7 days, "5h" → 5 hours, default 5 hours).
+label (`windowSeconds(forLabel:)`, via [window period](#window-period): "5h" → 5 hours, "1d" → 1 day,
+"week"/"7d" → 7 days, "month"/"30d" → 30 days, unknown → 5 hours).
 [`Sources/AccountTrayCore/GlanceFormat.swift`](../Sources/AccountTrayCore/GlanceFormat.swift)
 
 ### status-bar glyph

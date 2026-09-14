@@ -29,6 +29,17 @@ enum Fixtures {
      "secondary":{"used_percent":77,"window_minutes":10080,"reset_after_seconds":469700,"reset_at":1781889292}}
     """#
 
+    // Codex rate_limits in the current shape — NOT captured: synthesized from the upstream
+    // `RateLimitSnapshot` / `RateLimitWindow` structs (openai/codex codex-rs/protocol), which
+    // spell the reset instant `resets_at` and carry no `allowed` / `limit_reached`.
+    static let codexRateLimitsCurrent = #"""
+    {"limit_id":"codex","limit_name":null,
+     "primary":{"used_percent":12.0,"window_minutes":300,"resets_at":1781437426},
+     "secondary":{"used_percent":61.0,"window_minutes":10080,"resets_at":1781889292},
+     "credits":null,"individual_limit":null,"spend_control_reached":null,
+     "plan_type":"plus","rate_limit_reached_type":null}
+    """#
+
     // A log body wrapping the rate_limits object (as stored in feedback_log_body)
     static let codexLogBody = #"""
     {"event":"token_count","other":"x","rate_limits":\#(codexRateLimits),"code_review_rate_limits":null,"credits":null}

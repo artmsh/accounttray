@@ -77,10 +77,12 @@ enum Tray {
     /// The "% used" the meters show, derived from a remaining fraction.
     static func usedPct(remaining: Double) -> Int { Int(((1 - remaining) * 100).rounded()) }
 
-    /// "2h 14m" / "58m" / "<1m" countdown to a reset instant.
+    /// "29d 8h" / "2h 14m" / "58m" / "<1m" countdown to a reset instant. Days past a day: a
+    /// monthly window's reset is weeks out, and "704h 33m" has to be divided before it means much.
     static func countdown(to date: Date?, now: Date = Date()) -> String {
         guard let date else { return "—" }
         let s = max(0, Int(date.timeIntervalSince(now)))
+        if s >= 86400 { return "\(s / 86400)d \((s % 86400) / 3600)h" }
         let h = s / 3600, m = (s % 3600) / 60
         if h > 0 { return "\(h)h \(String(format: "%02d", m))m" }
         if m > 0 { return "\(m)m" }
@@ -354,19 +356,22 @@ struct RowVM {
     let credits: String?       // "$12.40" balance
     let renews: String?        // next billing date
 
+    /// Compact label, detail title, and whether the reset reads as a date rather than a countdown.
+    /// A model-scoped window keeps its period's compact label but is titled by its model — Claude
+    /// reports three weekly windows, and the detail panel lists every one.
     static func formatWindow(label: String) -> (compact: String, title: String, isLong: Bool) {
-        let l = label.lowercased()
-        if l.contains("month") || l.contains("30") || l.contains("1m") {
-            return ("1m", "Monthly window", true)
-        } else if l.contains("week") || l.contains("7") || l.contains("1w") {
-            return ("1w", "Weekly window", true)
-        } else if l.contains("5") || l.contains("hour") || l.contains("5h") {
-            return ("5h", "5-hour window", false)
-        } else if l.contains("day") || l.contains("1d") || l.contains("24h") {
-            return ("1d", "Daily window", true)
-        } else {
-            return (label, "\(label) window", false)
+        let period = WindowPeriod(label: label)
+        let base: (compact: String, title: String, isLong: Bool)
+        switch period.length {
+        case .hours(let n): base = ("\(n)h", "\(n)-hour window", false)
+        case .day:          base = ("1d", "Daily window", true)
+        case .week:         base = ("1w", "Weekly window", true)
+        case .month:        base = ("1m", "Monthly window", true)
+        case nil:           return (label, "\(label) window", false)
         }
+        guard let scope = period.scope else { return base }
+        let noun = base.title.replacingOccurrences(of: " window", with: "")
+        return (base.compact, "\(noun) · \(scope)", base.isLong)
     }
 
     init(account: Account, result: Result<UsageReport, Error>?, now: Date = Date()) {

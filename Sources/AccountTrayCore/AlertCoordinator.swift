@@ -218,9 +218,18 @@ public final class AlertCoordinator: Sendable {
         }
     }
 
-    private func relativeTime(_ date: Date) -> String {
-        let secs = max(0, date.timeIntervalSince(Date()))
+    private func relativeTime(_ date: Date) -> String { Self.relativeTime(date) }
+
+    /// "29d 8h" / "2d" past a day — a monthly window's reset is weeks out, and "704h" is not a
+    /// number anyone reads — else "3h 5m" / "3h" / "5m".
+    static func relativeTime(_ date: Date, now: Date = Date()) -> String {
+        let secs = max(0, date.timeIntervalSince(now))
         let total = Int(secs)
+        let d = total / 86400
+        if d > 0 {
+            let dh = (total % 86400) / 3600
+            return dh > 0 ? "\(d)d \(dh)h" : "\(d)d"
+        }
         let h = total / 3600
         let m = (total % 3600) / 60
         if h > 0 && m > 0 { return "\(h)h \(m)m" }

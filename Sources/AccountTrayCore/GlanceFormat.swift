@@ -13,11 +13,7 @@ public enum GlanceFormat {
 
     /// Window length implied by a provider's label ("5h", "1 week", "30d"), else `defaultWindowSeconds`.
     public static func windowSeconds(forLabel label: String) -> TimeInterval {
-        let l = label.lowercased()
-        if l.contains("month") || l.contains("1m") || l.contains("30d") { return 30 * 24 * 3600 }
-        if l.contains("week") || l.contains("1w") || l.contains("7d") { return 7 * 24 * 3600 }
-        if let n = firstNumber(in: l), n > 0, n <= 24 { return n * 3600 }
-        return defaultWindowSeconds
+        WindowPeriod(label: label).seconds ?? defaultWindowSeconds
     }
 
     /// Elapsed share (0...1) of a window that resets at `resetsAt`, or nil when unknown.
@@ -67,11 +63,28 @@ public enum GlanceFormat {
         return Segments(lead: min(s, e), gap: abs(s - e), tail: 1 - max(s, e), aheadOfPace: s > e)
     }
 
-    private static func firstNumber(in s: String) -> Double? {
-        var digits = ""
-        for ch in s {
-            if ch.isNumber { digits.append(ch) } else if !digits.isEmpty { break }
-        }
-        return Double(digits)
+    /// What one menu-bar row reads for one account: the window it speaks for, and that window's
+    /// spend against the clock. `label` is the short form the tooltip names the window by.
+    public struct Reading: Equatable {
+        public let window: Window
+        public let label: String
+        public let spentPercent: Double
+        public let text: String
+        public let segments: Segments
+    }
+
+    /// The glance's window: the 5-hour window when there is one, else whatever the account reports
+    /// first — a Free ChatGPT plan's only window is monthly. Paced against *that* window's length.
+    public static func reading(windows: [Window], now: Date = Date()) -> Reading? {
+        guard let w = windows.first(where: { WindowPeriod(label: $0.label).length == .hours(5) })
+                ?? windows.first else { return nil }
+        let spent = min(max(w.usedPercent, 0), 100)
+        let elapsed = elapsedFraction(resetsAt: w.resetsAt,
+                                      windowSeconds: windowSeconds(forLabel: w.label), now: now)
+        return Reading(window: w,
+                       label: WindowPeriod(label: w.label).compactLabel ?? w.label,
+                       spentPercent: spent,
+                       text: text(spentPercent: spent, elapsedFraction: elapsed),
+                       segments: segments(spentPercent: spent, elapsedFraction: elapsed))
     }
 }

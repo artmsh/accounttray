@@ -22,16 +22,7 @@ public enum CodexRateLimitParser {
     public static func parse(_ data: Data) throws -> [Window] {
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
         return [("primary", "5h"), ("secondary", "7d")].compactMap { key, defaultLabel in
-            guard let w = obj[key] as? [String: Any],
-                  let pct = (w["used_percent"] as? NSNumber)?.doubleValue else { return nil }
-            let reset: Date?
-            if let epoch = (w["reset_at"] as? NSNumber)?.doubleValue, epoch > 0 {
-                reset = Date(timeIntervalSince1970: epoch)
-            } else if let secs = (w["reset_after_seconds"] as? NSNumber)?.doubleValue {
-                reset = Date().addingTimeInterval(secs)
-            } else { reset = nil }
-            let label = windowLabel(from: w, defaultLabel: defaultLabel)
-            return Window(label: label, usedPercent: pct, resetsAt: reset)
+            (obj[key] as? [String: Any]).flatMap { window(from: $0, defaultLabel: defaultLabel) }
         }
     }
 
@@ -44,20 +35,31 @@ public enum CodexRateLimitParser {
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let rateLimit = obj["rate_limit"] as? [String: Any] else { return [] }
         return [("primary_window", "5h"), ("secondary_window", "7d")].compactMap { key, defaultLabel in
-            guard let w = rateLimit[key] as? [String: Any],
-                  let pct = (w["used_percent"] as? NSNumber)?.doubleValue else { return nil }
-            let reset: Date?
-            if let epoch = (w["reset_at"] as? NSNumber)?.doubleValue, epoch > 0 {
-                reset = Date(timeIntervalSince1970: epoch)
-            } else if let secs = (w["reset_after_seconds"] as? NSNumber)?.doubleValue {
-                reset = Date().addingTimeInterval(secs)
-            } else { reset = nil }
-            let label = windowLabel(from: w, defaultLabel: defaultLabel)
-            return Window(label: label, usedPercent: pct, resetsAt: reset)
+            (rateLimit[key] as? [String: Any]).flatMap { window(from: $0, defaultLabel: defaultLabel) }
         }
     }
 
-    /// Derives the window label ("5h", "7d", "30d") from the window's duration or reset interval.
+    /// One window object, from either path. The reset instant is an epoch under `resets_at`
+    /// (current rollouts, per the CLI's own `RateLimitWindow`) or `reset_at` (older log rows and
+    /// `/wham/usage`), failing both `now + reset_after_seconds`.
+    static func window(from w: [String: Any], defaultLabel: String) -> Window? {
+        guard let pct = (w["used_percent"] as? NSNumber)?.doubleValue else { return nil }
+        let reset: Date?
+        // Per key, not `w["resets_at"] ?? w["reset_at"]`: the CLI serialises an unknown reset as
+        // `"resets_at": null`, which is present and would shadow the other spelling.
+        if let epoch = ((w["resets_at"] as? NSNumber) ?? (w["reset_at"] as? NSNumber))?.doubleValue, epoch > 0 {
+            reset = Date(timeIntervalSince1970: epoch)
+        } else if let secs = (w["reset_after_seconds"] as? NSNumber)?.doubleValue {
+            reset = Date().addingTimeInterval(secs)
+        } else { reset = nil }
+        return Window(label: windowLabel(from: w, defaultLabel: defaultLabel),
+                      usedPercent: pct, resetsAt: reset)
+    }
+
+    /// Derives the window label ("5h", "7d", "30d") from the window's *length*, else `defaultLabel`.
+    ///
+    /// Deliberately not from `reset_after_seconds`: that is the time left until the reset, not how
+    /// long the window is, so a monthly window with ten days to go used to read as weekly.
     public static func windowLabel(from dict: [String: Any], defaultLabel: String) -> String {
         if let unit = (dict["window_unit"] as? String ?? dict["unit"] as? String)?.lowercased() {
             if unit.contains("month") { return "30d" }
@@ -66,27 +68,21 @@ public enum CodexRateLimitParser {
             if unit.contains("hour") { return defaultLabel }
         }
 
-        let seconds: Double?
+        let seconds: Double
         if let limitSeconds = (dict["limit_window_seconds"] as? NSNumber)?.doubleValue, limitSeconds > 0 {
             seconds = limitSeconds
         } else if let minutes = (dict["window_minutes"] as? NSNumber)?.doubleValue, minutes > 0 {
             seconds = minutes * 60
-        } else if let resetAfter = (dict["reset_after_seconds"] as? NSNumber)?.doubleValue, resetAfter > 0 {
-            seconds = resetAfter
         } else {
-            seconds = nil
+            return defaultLabel
         }
-
-        guard let seconds else { return defaultLabel }
 
         if seconds > 14 * 86400 {
             return "30d"
         } else if seconds > 24 * 3600 {
             return "7d"
-        } else if seconds > 0 {
-            let hours = Int((seconds / 3600).rounded())
-            return hours > 0 ? "\(hours)h" : defaultLabel
         }
-        return defaultLabel
+        let hours = Int((seconds / 3600).rounded())
+        return hours > 0 ? "\(hours)h" : defaultLabel
     }
 }

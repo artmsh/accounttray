@@ -96,4 +96,39 @@ final class GlanceFormatTests: XCTestCase {
         XCTAssertEqual(GlanceFormat.windowSeconds(forLabel: "monthly"), 30 * 24 * 3600)
         XCTAssertEqual(GlanceFormat.windowSeconds(forLabel: "session"), GlanceFormat.defaultWindowSeconds)
     }
+
+    /// "1d" used to fall through to the first-number rule and come back as one *hour*.
+    func testDailyLabelIsADayNotAnHour() {
+        XCTAssertEqual(GlanceFormat.windowSeconds(forLabel: "1d"), 24 * 3600)
+        XCTAssertEqual(GlanceFormat.windowSeconds(forLabel: "daily"), 24 * 3600)
+        XCTAssertEqual(GlanceFormat.windowSeconds(forLabel: "7d Sonnet"), 7 * 24 * 3600)
+    }
+
+    // MARK: - Glance reading (which window the menu bar speaks for)
+
+    private let now = Date(timeIntervalSince1970: 1_780_000_000)
+
+    /// A Free ChatGPT plan reports one monthly window and nothing else. The glance has to draw it,
+    /// and pace it against thirty days — not against the five hours a missing 5h window implies.
+    func testMonthlyOnlyFreeAccountGlancesAtTheMonthlyWindow() throws {
+        let reset = now.addingTimeInterval(15 * 86400)   // half the month gone
+        let r = try XCTUnwrap(GlanceFormat.reading(
+            windows: [Window(label: "30d", usedPercent: 100, resetsAt: reset)], now: now))
+        XCTAssertEqual(r.window.label, "30d")
+        XCTAssertEqual(r.label, "1m")
+        XCTAssertEqual(r.spentPercent, 100)
+        XCTAssertEqual(r.segments, GlanceFormat.segments(spentPercent: 100, elapsedFraction: 0.5))
+        XCTAssertEqual(r.text, "100%[-50]")
+    }
+
+    func testNoWindowsNoReading() {
+        XCTAssertNil(GlanceFormat.reading(windows: [], now: now))
+    }
+
+    func testReadingWithoutResetDropsThePace() throws {
+        let r = try XCTUnwrap(GlanceFormat.reading(
+            windows: [Window(label: "5h", usedPercent: 12, resetsAt: nil)], now: now))
+        XCTAssertEqual(r.text, "12%")
+        XCTAssertEqual(r.segments.gap, 0)
+    }
 }

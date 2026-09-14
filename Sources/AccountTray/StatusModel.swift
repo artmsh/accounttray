@@ -257,18 +257,9 @@ final class StatusModel: ObservableObject {
     var glances: [Glance] { [.claude, .codex].compactMap(glance(for:)) }
 
     func glance(for id: ProviderID) -> Glance? {
-        guard let a = activeAccount(id), case .success(let report)? = reports[a] else { return nil }
-        guard let w = report.windows.first(where: { win in
-            let l = win.label.lowercased()
-            return ["5", "hour", "5h", "5-hour"].contains { l.contains($0) }
-        }) ?? report.windows.first else { return nil }
-        let spent = min(max(w.usedPercent, 0), 100)
-        let elapsed = GlanceFormat.elapsedFraction(
-            resetsAt: w.resetsAt,
-            windowSeconds: GlanceFormat.windowSeconds(forLabel: w.label))
-        return Glance(provider: id,
-                      text: GlanceFormat.text(spentPercent: spent, elapsedFraction: elapsed),
-                      segments: GlanceFormat.segments(spentPercent: spent, elapsedFraction: elapsed))
+        guard let a = activeAccount(id), case .success(let report)? = reports[a],
+              let r = GlanceFormat.reading(windows: report.windows) else { return nil }
+        return Glance(provider: id, text: r.text, segments: r.segments)
     }
 
     /// Detect a window that just reset (was busy, now near-empty) and notify once.

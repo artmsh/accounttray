@@ -57,6 +57,46 @@ import Foundation
     #expect(month.usedPercent == 100)
 }
 
+/// Current rollouts spell the reset instant `resets_at`; only the older log rows say `reset_at`.
+@Test func parsesCurrentShapeLogSnapshotWithResetsAt() throws {
+    let windows = try CodexRateLimitParser.parse(Data(Fixtures.codexRateLimitsCurrent.utf8))
+    #expect(windows.count == 2)
+    let five = try #require(windows.first { $0.label == "5h" })
+    #expect(five.usedPercent == 12)
+    #expect(Int(try #require(five.resetsAt).timeIntervalSince1970) == 1781437426)
+    let seven = try #require(windows.first { $0.label == "7d" })
+    #expect(Int(try #require(seven.resetsAt).timeIntervalSince1970) == 1781889292)
+}
+
+@Test func currentShapeSnapshotInsideALogBodyIsFound() throws {
+    let body = #"{"event":"token_count","rate_limits":\#(Fixtures.codexRateLimitsCurrent)}"#
+    let frag = try #require(CodexRateLimitParser.extractRateLimits(from: body))
+    #expect(try CodexRateLimitParser.parse(frag).count == 2)
+}
+
+@Test func liveUsageAcceptsResetsAtToo() throws {
+    let json = #"""
+    {"rate_limit":{"primary_window":{"used_percent":5,"limit_window_seconds":18000,"resets_at":1781437426}}}
+    """#
+    let w = try #require(try CodexRateLimitParser.parseUsageResponse(Data(json.utf8)).first)
+    #expect(Int(try #require(w.resetsAt).timeIntervalSince1970) == 1781437426)
+}
+
+/// `reset_after_seconds` is time *remaining*, not the window's length: a monthly window with ten
+/// days left used to be labelled 7d. With no length on the wire the slot's default label stands.
+@Test func windowLabelIgnoresTimeRemaining() {
+    #expect(CodexRateLimitParser.windowLabel(from: ["reset_after_seconds": 864_000], defaultLabel: "5h") == "5h")
+    #expect(CodexRateLimitParser.windowLabel(from: ["reset_after_seconds": 2_000_000], defaultLabel: "7d") == "7d")
+}
+
+@Test func primaryWindowWithoutLengthKeepsItsDefaultLabel() throws {
+    let json = #"""
+    {"rate_limit":{"primary_window":{"used_percent":40,"reset_after_seconds":864000,"reset_at":1784000000}}}
+    """#
+    let w = try #require(try CodexRateLimitParser.parseUsageResponse(Data(json.utf8)).first)
+    #expect(w.label == "5h")
+}
+
 @Test func parsesBothFiveHourAndMonthlyWindows() throws {
     let json = #"""
     {"plan_type":"free","rate_limit":{"allowed":true,"limit_reached":false,
