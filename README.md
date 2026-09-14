@@ -73,8 +73,8 @@ curl -s https://github.com/artmsh/accounttray/releases/download/snapshot/snapsho
 ```
 
 The snapshot is marked pre-release, so `releases/latest` keeps pointing at the newest `v<N>`.
-Settings shows a snapshot build as `AccountTray v4 (snapshot 2ed4ef6)` where a released one
-just shows `AccountTray v4`.
+Settings shows a snapshot build as `AccountTray v5 · build 5.96 (snapshot 2ed4ef6)` — the same build
+number the snapshot release is titled with — where a released one just shows `AccountTray v5`.
 It is replaced in place on each push, so expect a download 404 for the few seconds of the
 re-upload. A publish that fails mid-way leaves the channel empty or partly uploaded until the run is
 re-run or the next green push to `main` replaces it; `snapshot.json` is uploaded last, so its

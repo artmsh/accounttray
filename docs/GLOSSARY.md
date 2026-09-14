@@ -723,9 +723,11 @@ change as any non-minor code change.
 `CFBundleVersion`. macOS requires a period-separated list of integers, which is why a snapshot build
 is `4.318` (VERSION plus `git rev-list --count HEAD`, i.e. every commit reachable from the pushed
 commit, merged side branches included — monotonic across a VERSION bump) and not `4+g2ed4ef6`. The
-sha is carried separately in `ATSnapshotCommit`, and the two are joined again for display by
-`AccountTrayCore.displayVersion` — Settings reads `AccountTray v4 (snapshot 2ed4ef6)`, versus a bare
-`AccountTray v4` for a versioned build.
+sha is carried separately in `ATSnapshotCommit`, and the three are joined again for display by
+`AccountTrayCore.displayVersion` — Settings reads `AccountTray v4 · build 4.318 (snapshot 2ed4ef6)`,
+versus a bare `AccountTray v4` for a versioned build (whose build id equals `VERSION` and is therefore
+left out), and `AccountTray dev` when run unbundled. The line is selectable, for pasting into a bug
+report.
 [`packaging/bundle.sh`](../packaging/bundle.sh),
 [`Sources/AccountTrayCore/Version.swift`](../Sources/AccountTrayCore/Version.swift)
 

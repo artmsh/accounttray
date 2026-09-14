@@ -89,8 +89,8 @@ Notes on the channel:
   `BUILD_ID`, and the short sha lands in a private `ATSnapshotCommit` key via
   `SNAPSHOT_COMMIT`. Both env vars are read by `packaging/bundle.sh`, which
   rejects a `BUILD_ID` that is not period-separated integers — an invalid
-  `CFBundleVersion` breaks the bundle. Settings then reads `AccountTray v4 (snapshot
-  2ed4ef6)`.
+  `CFBundleVersion` breaks the bundle. Settings then reads `AccountTray v4 · build 4.318
+  (snapshot 2ed4ef6)`.
   Reproduce a snapshot build locally with:
 
   ```sh
