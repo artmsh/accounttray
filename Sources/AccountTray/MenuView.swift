@@ -200,7 +200,9 @@ struct MenuView: View {
         switch provider {
         case .claude:   return URL(string: "https://claude.ai/settings/usage")
         case .codex:    return URL(string: "https://platform.openai.com/usage")
-        case .gemini:   return URL(string: "https://aistudio.google.com/usage")
+        // Antigravity publishes no web usage page — its quota is read in the CLI (`/usage`) — and
+        // AI Studio's usage page reports Gemini API keys, not this plan quota. So the plan itself.
+        case .gemini:   return URL(string: "https://one.google.com/about/google-ai-plans/")
         case .deepseek: return URL(string: "https://platform.deepseek.com/usage")
         case .anthropicAPI: return URL(string: "https://console.anthropic.com/settings/usage")
         case .openaiAPI: return URL(string: "https://platform.openai.com/usage")

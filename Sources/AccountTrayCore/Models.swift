@@ -2,6 +2,8 @@ import Foundation
 
 public enum ProviderID: String, Codable, Sendable, CaseIterable {
     case claude, codex, gemini, deepseek
+    // `gemini` is shown as "Antigravity" since Google replaced Gemini CLI with it; the case and its
+    // raw value keep the old name, because renaming them would orphan every existing account.
     // Raw values are persisted (Account.poolKey, config.json, alert state), so they are chosen to
     // stay true forever. The API-key accounts below are *platform* accounts of vendors that already
     // have a subscription case here — `claude` is Claude Code's OAuth login, `codex` is ChatGPT's —

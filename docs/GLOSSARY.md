@@ -148,7 +148,9 @@ The `Provider` protocol: `fetchUsage(_:account:)` returning a [usage report](#us
 stored under it. The two `-api` suffixes exist because the same vendors already have a subscription
 case here (`claude` is Claude Code's OAuth login, `codex` is ChatGPT's), and a bare `anthropic` /
 `openai` could never be told apart from those later. Display names ("Claude Code", "Anthropic API",
-"Vercel AI Gateway", …) are assigned in the UI and in the alert coordinator, not in the enum.
+"Vercel AI Gateway", …) are assigned in the UI and in the alert coordinator, not in the enum — which
+is how `gemini` is shown as "Antigravity", Google's replacement for Gemini CLI, without touching a
+stored account.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
 
 ### provider capability
@@ -613,7 +615,8 @@ Everything here is mined from the agent CLIs' **local** session logs; nothing is
 
 `AgentCLI`: `claudeCode`, `codex`, `geminiCLI` — the log sources, deliberately a separate enum from
 [`ProviderID`](#provider-id) (there is no DeepSeek CLI log), mapped back to provider identity only
-for drawing the chip.
+for drawing the chip. `geminiCLI` reads the legacy Gemini CLI's logs, not Antigravity's, and is
+labelled "Gemini CLI (legacy)" accordingly — it does not borrow the provider's display name.
 [`Sources/AccountTrayCore/stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift),
 [`StatsView.providerID`](../Sources/AccountTray/StatsView.swift)
 

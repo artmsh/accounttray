@@ -117,6 +117,8 @@ private func makeCoordinator(delivery: FakeDelivery, url: URL? = nil) -> AlertCo
     await coord.process(results: results, alertsEnabled: true)
     #expect(delivery.posted.count == 1)
     #expect(delivery.posted[0].body.contains("2 model quotas"))
+    // Display-only rename: the persisted id stays `gemini`, the notification says Antigravity.
+    #expect(delivery.posted[0].title == "Antigravity · g@x")
 }
 
 @Test func mixedSeveritiesGetSeparateNotifications() async {

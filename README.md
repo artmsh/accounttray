@@ -7,7 +7,7 @@
 
 A native macOS menu-bar "quota cockpit" for people juggling multiple AI-coding accounts.
 Track plan, quota windows (5h / 1w) + reset timings, extra usage / spend / balance, and the active
-account across **Claude Code**, **Codex**, **Gemini CLI**, **DeepSeek**, and the API-key accounts —
+account across **Claude Code**, **Codex**, **Antigravity**, **DeepSeek**, and the API-key accounts —
 **Anthropic API**, **OpenAI API**, **OpenRouter** and **Vercel AI Gateway** — and hot-swap the
 active Claude / Codex account when one taps out.
 
@@ -22,7 +22,7 @@ the notch, where it cannot be photographed):
 ![Menu-bar glance](docs/screenshots/glance.png)
 
 Switching swaps live credentials, so it asks first; usage that just reset surfaces as a toast.
-Gemini shows its rolling per-model buckets, DeepSeek its pay-as-you-go balance, and accounts
+Antigravity shows its rolling per-model buckets, DeepSeek its pay-as-you-go balance, and accounts
 without a token yet read as "unavailable":
 
 ![States](docs/screenshots/states.png)
@@ -36,7 +36,7 @@ without a token yet read as "unavailable":
 - **Confirmed switching** — flip the active Claude / Codex account; a confirm step guards the
   live-credential swap, then a toast confirms.
 - **In-app OAuth** — add an account → browser hand-off → token captured into the macOS Keychain
-  (Claude manual-code, Codex / Gemini loopback).
+  (Claude manual-code, Codex / Antigravity loopback).
 - **API keys** — paste a key for DeepSeek, the Anthropic or OpenAI platform API, OpenRouter or
   Vercel AI Gateway; every one but DeepSeek is verified against the provider before it is stored,
   so a typo fails in the panel instead of becoming an account that never reports.
@@ -109,7 +109,9 @@ Or build from source:
 ## Usage stats
 
 The usage window reads `~/.claude/projects/**.jsonl`, `~/.codex/sessions/**.jsonl` and
-`~/.gemini/tmp/*/chats/*.jsonl` directly — nothing is sent anywhere. The first scan reads every
+`~/.gemini/tmp/*/chats/*.jsonl` directly — nothing is sent anywhere. The last of those is the legacy
+Gemini CLI's log, so its row is labelled "Gemini CLI (legacy)"; Antigravity's own sessions are not
+read yet. The first scan reads every
 transcript (a few gigabytes takes about a minute); results are cached per file by size+mtime in
 `~/.config/account-tray/usage-stats-cache.json`, so later opens are incremental and near-instant.
 
@@ -135,7 +137,7 @@ menu-bar **＋** → provider → browser sign-in, or → API key for the key-ba
 (Claude Keychain item — merged to preserve the sibling `mcpOAuth` tokens; Codex `auth.json`,
 written atomically).
 
-**Gemini project quota (optional, config.json only):** set `gcpProject` on a Gemini account entry
+**Antigravity project quota (optional, config.json only):** set `gcpProject` on an Antigravity account entry
 to add a static RPM/RPD/TPM/TPD panel — GCP-project ceilings from `serviceusage.googleapis.com`,
 distinct from the rolling per-model quota shown by default. Needs the account's Google identity
 to have `roles/serviceusage.serviceUsageConsumer` on that project; a `403` there just omits the
@@ -144,11 +146,15 @@ panel (not an error).
 {"provider": "gemini", "email": "you@example.com", "gcpProject": "your-gcp-project-id"}
 ```
 
+Antigravity is Google's replacement for Gemini CLI, and the rename is display-only: the account is
+still stored under the `gemini` provider id (config, Keychain pool key, alert state), so existing
+accounts carry over untouched, and it still signs in and reads quota the way Gemini CLI did.
+
 | Provider | Quota source | Switchable |
 |----------|--------------|:----------:|
 | Claude Code | `/api/oauth/usage` + `/profile` (5h / 1w windows + extra usage) | ✅ |
 | Codex | local `~/.codex/logs_2.sqlite` rate-limits, else live `chatgpt.com/backend-api/wham/usage` | ✅ |
-| Gemini CLI | `cloudcode-pa…:retrieveUserQuota` rolling buckets | — |
+| Antigravity | `cloudcode-pa…:retrieveUserQuota` rolling buckets | — |
 | DeepSeek | `api.deepseek.com/user/balance` (pay-as-you-go) | — |
 | Anthropic API | `/v1/organizations/cost_report` month-to-date spend — **admin credential only**; a plain key reports none | — |
 | OpenAI API | `/v1/organization/costs` + `/spend_limit` month-to-date spend against the enforced cap — **admin key only** | — |

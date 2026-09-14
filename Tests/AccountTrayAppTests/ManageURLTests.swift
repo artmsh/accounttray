@@ -21,4 +21,21 @@ final class ManageURLTests: XCTestCase {
         let items = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
         XCTAssertEqual(items.first { $0.name == "to" }?.value, "/[team]/~/ai-gateway")
     }
+
+    /// Google retired Gemini CLI for consumer plans in favour of Antigravity, and AI Studio's usage
+    /// page reports Gemini API keys, not the plan quota this row shows. Antigravity publishes no
+    /// usage page of its own, so "Manage plan" lands on the Google AI plans page.
+    func testGeminiRowIsAntigravityAndManagesTheGoogleAIPlan() throws {
+        XCTAssertEqual(ProviderInfo.of(.gemini).name, "Antigravity")
+        let url = try XCTUnwrap(MenuView.manageURL(.gemini))
+        XCTAssertEqual(url.host, "one.google.com")
+        XCTAssertNotEqual(url.host, "aistudio.google.com")
+    }
+
+    /// The chip's letter is what tells same-coloured chips apart, so no two providers share one —
+    /// which is why Antigravity keeps Google's "G" rather than taking Anthropic API's "A".
+    func testProviderMarksAreUnique() {
+        let marks = ProviderID.allCases.map { ProviderInfo.of($0).mark }
+        XCTAssertEqual(Set(marks).count, marks.count)
+    }
 }
