@@ -171,4 +171,60 @@ final class MeterBarTests: XCTestCase {
                 .appendingPathComponent("apikey-rows-\(scheme == .dark ? "dark" : "light").png"))
         }
     }
+
+    /// The windowed rows whose shape depends on data no live account is in on demand: a Free plan's
+    /// monthly-only window weeks from reset, Claude's three weekly windows, and a Codex account
+    /// holding banked resets (the chip beside the clock, the detail line) — with an "Active" pill
+    /// and the widest countdown, where the collapsed line has the least room.
+    /// Off by default — set `METER_OUT` to a directory.
+    func testWriteWindowedRowSheetForVisualReview() throws {
+        guard let dir = ProcessInfo.processInfo.environment["METER_OUT"] else {
+            throw XCTSkip("set METER_OUT=<dir> to render the windowed row sheet")
+        }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let now = Date()
+        let cases: [(String, ProviderID, UsageReport)] = [
+            ("free-monthly-only", .codex,
+             UsageReport(plan: "Free", windows: [Window(label: "30d", usedPercent: 100,
+                                                        resetsAt: now.addingTimeInterval(704 * 3600))])),
+            ("claude-weekly-scoped", .claude,
+             UsageReport(plan: "Max", windows: [
+                Window(label: "5h", usedPercent: 12, resetsAt: now.addingTimeInterval(3 * 3600)),
+                Window(label: "7d", usedPercent: 64, resetsAt: now.addingTimeInterval(4 * 86400)),
+                Window(label: "7d Sonnet", usedPercent: 20, resetsAt: now.addingTimeInterval(4 * 86400)),
+                Window(label: "7d Opus", usedPercent: 100, resetsAt: now.addingTimeInterval(4 * 86400))])),
+            ("codex-banked-resets", .codex,
+             UsageReport(plan: "Plus", windows: [
+                Window(label: "5h", usedPercent: 100, resetsAt: now.addingTimeInterval(4 * 3600 + 59 * 60)),
+                Window(label: "7d", usedPercent: 100, resetsAt: now.addingTimeInterval(6 * 86400 + 23 * 3600))],
+                         limitReached: true,
+                         resetCredits: ResetCredits(count: 12, nextExpiry: now.addingTimeInterval(19 * 86400)))),
+        ]
+        for scheme in [ColorScheme.dark, .light] {
+            let sheet = VStack(alignment: .leading, spacing: 8) {
+                ForEach(cases, id: \.0) { name, provider, report in
+                    Text(name).font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Tokens(scheme).text2)
+                    let account = Account(provider: provider, email: "someone.long@example.com")
+                    CompactAccountRow(
+                        account: account,
+                        vm: RowVM(account: account, result: .success(report), now: now),
+                        isActive: true, canSwitch: true, isLast: true, expanded: true)
+                        .frame(width: Tray.popWidth)
+                }
+            }
+            .padding(12)
+            .background(scheme == .dark ? Color(hex: 0x1C1C1E) : Color(hex: 0xF2F2F4))
+            .environment(\.colorScheme, scheme)
+
+            let renderer = ImageRenderer(content: sheet)
+            renderer.scale = 3
+            let img = try XCTUnwrap(renderer.nsImage)
+            let tiff = try XCTUnwrap(img.tiffRepresentation)
+            let rep = try XCTUnwrap(NSBitmapImageRep(data: tiff))
+            let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+            try png.write(to: URL(fileURLWithPath: dir)
+                .appendingPathComponent("windowed-rows-\(scheme == .dark ? "dark" : "light").png"))
+        }
+    }
 }

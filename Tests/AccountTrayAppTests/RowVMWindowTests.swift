@@ -108,3 +108,41 @@ final class RowVMWindowTests: XCTestCase {
         XCTAssertNil(r.weekRemaining)
     }
 }
+
+@MainActor
+final class RowVMResetCreditsTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1780000000)
+    private func vm(_ credits: ResetCredits?) -> RowVM {
+        let report = UsageReport(plan: "Plus",
+                                 windows: [Window(label: "5h", usedPercent: 10, resetsAt: nil)],
+                                 resetCredits: credits)
+        return RowVM(account: Account(provider: .codex, email: "user@example.com"),
+                     result: .success(report), now: now)
+    }
+
+    func testCountAndSoonestExpiry() {
+        let expiry = now.addingTimeInterval(19 * 86400)
+        let r = vm(ResetCredits(count: 2, nextExpiry: expiry))
+        XCTAssertEqual(r.resetCreditCount, 2)
+        XCTAssertEqual(r.resetCreditText, "2 · next expires \(Tray.monthDay(expiry))")
+    }
+
+    func testCountWithoutExpiry() {
+        let r = vm(ResetCredits(count: 1, nextExpiry: nil))
+        XCTAssertEqual(r.resetCreditCount, 1)
+        XCTAssertEqual(r.resetCreditText, "1")
+    }
+
+    func testHiddenWhenZeroOrMissing() {
+        for r in [vm(ResetCredits(count: 0, nextExpiry: nil)), vm(nil)] {
+            XCTAssertNil(r.resetCreditCount)
+            XCTAssertNil(r.resetCreditText)
+        }
+    }
+
+    func testMonthDayFormat() throws {
+        var c = Calendar(identifier: .gregorian); c.timeZone = .current
+        let d = try XCTUnwrap(c.date(from: DateComponents(year: 2026, month: 10, day: 3, hour: 12)))
+        XCTAssertEqual(Tray.monthDay(d), "Oct 3")
+    }
+}

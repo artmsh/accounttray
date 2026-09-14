@@ -33,8 +33,10 @@ without a token yet read as "unavailable":
 - **Glanceable menu bar** — stacked bars on the active Claude and Codex accounts' binding windows
   (whichever window actually limits the account), system-adaptive; `window %[±pace]` in the tooltip
   and the accessibility label.
-- **Per-provider groups** — minimal rows with inline 5h / 1w fuel-gauge meters; tap to expand
-  the full breakdown (windows, reset times, extra usage / credit balance, manage / sign-out).
+- **Per-provider groups** — minimal rows with inline 5h / 1w (1m on Free ChatGPT) fuel-gauge
+  meters and a `↺N` chip for banked Codex usage-limit resets; tap to expand the full breakdown
+  (windows, reset times, banked resets with the soonest expiry, extra usage / credit balance,
+  manage / sign-out).
 - **Confirmed switching** — flip the active Claude / Codex account; a confirm step guards the
   live-credential swap, then a toast confirms.
 - **In-app OAuth** — add an account → browser hand-off → token captured into the macOS Keychain
@@ -149,7 +151,7 @@ panel (not an error).
 | Provider | Quota source | Switchable |
 |----------|--------------|:----------:|
 | Claude Code | `/api/oauth/usage` + `/profile` (5h / 1w windows + extra usage) | ✅ |
-| Codex | local `~/.codex/logs_2.sqlite` rate-limits, else live `chatgpt.com/backend-api/wham/usage` | ✅ |
+| Codex | live `chatgpt.com/backend-api/wham/usage` (+ `/wham/rate-limit-reset-credits` when resets are banked), else local `~/.codex/logs_2.sqlite` rate-limits | ✅ |
 | Gemini CLI | `cloudcode-pa…:retrieveUserQuota` rolling buckets | — |
 | DeepSeek | `api.deepseek.com/user/balance` (pay-as-you-go) | — |
 | Anthropic API | `/v1/organizations/cost_report` month-to-date spend — **admin credential only**; a plain key reports none | — |

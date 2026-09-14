@@ -190,6 +190,16 @@ public struct UsageUnavailable: Sendable, Equatable {
     }
 }
 
+/// Banked usage-limit resets (Codex, Go/Plus/Pro/Business): resets the user can redeem to clear a
+/// reached limit early, each expiring 30 days after it was credited. Not a `Window` — nothing is
+/// used up over time — and not the purchased `credits` balance `/wham/usage` also carries.
+public struct ResetCredits: Sendable, Equatable {
+    public let count: Int
+    /// The soonest expiry among the available resets, when the details endpoint said.
+    public let nextExpiry: Date?
+    public init(count: Int, nextExpiry: Date?) { self.count = count; self.nextExpiry = nextExpiry }
+}
+
 public struct UsageReport: Sendable, Equatable {
     public var plan: String?
     public var windows: [Window]
@@ -203,13 +213,15 @@ public struct UsageReport: Sendable, Equatable {
     /// The provider says the account is blocked right now, whatever its windows read — Codex's
     /// `rate_limit.limit_reached` (or `allowed: false`). The menu-bar gauge draws it as exhausted.
     public var limitReached: Bool
+    /// Banked usage-limit resets; nil when the provider has no such thing or did not say.
+    public var resetCredits: ResetCredits?
     public init(plan: String? = nil, windows: [Window] = [], buckets: [Bucket] = [],
                 extra: ExtraUsage? = nil, balance: [BalanceLine] = [], nextBilling: Date? = nil,
                 staticLimits: [StaticLimit] = [], unavailable: [UsageUnavailable] = [],
-                limitReached: Bool = false) {
+                limitReached: Bool = false, resetCredits: ResetCredits? = nil) {
         self.plan = plan; self.windows = windows; self.buckets = buckets
         self.extra = extra; self.balance = balance; self.nextBilling = nextBilling
         self.staticLimits = staticLimits; self.unavailable = unavailable
-        self.limitReached = limitReached
+        self.limitReached = limitReached; self.resetCredits = resetCredits
     }
 }

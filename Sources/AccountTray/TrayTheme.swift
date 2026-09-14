@@ -98,6 +98,12 @@ enum Tray {
         return weekdayFmt.string(from: date)
     }
 
+    private static let monthDayFmt: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "MMM d"; return f
+    }()
+    /// "Oct 3" — a date further out than a weekday helps with, such as a banked reset's expiry.
+    static func monthDay(_ date: Date) -> String { monthDayFmt.string(from: date) }
+
     private static let groupingFmt: NumberFormatter = {
         let f = NumberFormatter(); f.numberStyle = .decimal; f.groupingSeparator = ","; return f
     }()
@@ -355,6 +361,10 @@ struct RowVM {
     let notes: [String]
     let credits: String?       // "$12.40" balance
     let renews: String?        // next billing date
+    /// Banked usage-limit resets, nil unless there is at least one — zero is not news.
+    let resetCreditCount: Int?
+    /// "2 · next expires Oct 3" (or just "2" without an expiry), for the detail panel.
+    let resetCreditText: String?
 
     /// Compact label, detail title, and whether the reset reads as a date rather than a countdown.
     /// A model-scoped window keeps its period's compact label but is titled by its model — Claude
@@ -381,15 +391,21 @@ struct RowVM {
             windows = []; primaryReset = nil
             buckets = []; staticLimits = []; extra = nil; extraLimit = nil
             extraSpending = false; extraLabel = "Extra"; extraIsOverage = true; notes = []
-            credits = nil; renews = nil
+            credits = nil; renews = nil; resetCreditCount = nil; resetCreditText = nil
         case .failure:
             kind = .failed; plan = nil
             windows = []; primaryReset = nil
             buckets = []; staticLimits = []; extra = nil; extraLimit = nil
             extraSpending = false; extraLabel = "Extra"; extraIsOverage = true; notes = []
-            credits = nil; renews = nil
+            credits = nil; renews = nil; resetCreditCount = nil; resetCreditText = nil
         case .success(let r):
             plan = r.plan
+            if let rc = r.resetCredits, rc.count > 0 {
+                resetCreditCount = rc.count
+                resetCreditText = "\(rc.count)" + (rc.nextExpiry.map { " · next expires \(Tray.monthDay($0))" } ?? "")
+            } else {
+                resetCreditCount = nil; resetCreditText = nil
+            }
             // money
             // Extra usage reads as spend *against a ceiling*: an enabled account with nothing
             // spent yet still has a limit worth showing, so the figure is gated on `isEnabled`

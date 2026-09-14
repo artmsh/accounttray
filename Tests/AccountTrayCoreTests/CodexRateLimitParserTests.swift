@@ -131,3 +131,45 @@ import Foundation
     #expect(windows[1].label == "30d")
 }
 
+// MARK: - Banked usage-limit resets
+
+@Test func liveUsageReadsBankedResetCount() throws {
+    let s = try CodexRateLimitParser.snapshot(fromUsage: Data(Fixtures.codexUsageWithResetCredits.utf8))
+    #expect(s.resetCredits == ResetCredits(count: 2, nextExpiry: nil))
+    #expect(s.windows.count == 2)
+}
+
+@Test func zeroBankedResetsIsStillAReading() throws {
+    let json = #"{"rate_limit":{"primary_window":{"used_percent":1}},"rate_limit_reset_credits":{"available_count":0}}"#
+    #expect(try CodexRateLimitParser.snapshot(fromUsage: Data(json.utf8)).resetCredits == ResetCredits(count: 0, nextExpiry: nil))
+}
+
+@Test func missingBankedResetsIsNil() throws {
+    #expect(try CodexRateLimitParser.snapshot(fromUsage: Data(Fixtures.codexUsageResponse.utf8)).resetCredits == nil)
+    // A purchased-credit balance is a different thing and must not be read as resets.
+    let json = #"{"rate_limit":{},"credits":{"has_credits":true,"unlimited":false,"balance":"5"},"rate_limit_reset_credits":null}"#
+    #expect(try CodexRateLimitParser.snapshot(fromUsage: Data(json.utf8)).resetCredits == nil)
+}
+
+/// The count survives a body with no `rate_limit` at all — they are independent sections.
+@Test func bankedResetsWithoutRateLimit() throws {
+    let json = #"{"plan_type":"plus","rate_limit_reset_credits":{"available_count":1}}"#
+    let s = try CodexRateLimitParser.snapshot(fromUsage: Data(json.utf8))
+    #expect(s.windows.isEmpty)
+    #expect(s.resetCredits?.count == 1)
+}
+
+@Test func resetCreditDetailsGiveTheSoonestAvailableExpiry() throws {
+    let d = try CodexRateLimitParser.resetCreditDetails(Data(Fixtures.codexResetCreditsDetails.utf8))
+    #expect(d.count == 2)
+    // rc_2 expires sooner but is consumed; rc_4 has no expiry.
+    #expect(d.nextExpiry == DateParse.iso("2026-10-03T10:00:00Z"))
+}
+
+@Test func resetCreditDetailsWithNothingAvailable() throws {
+    let json = #"{"available_count":0,"credits":[{"id":"x","status":"consumed","expires_at":"2026-10-03T10:00:00Z"}]}"#
+    let d = try CodexRateLimitParser.resetCreditDetails(Data(json.utf8))
+    #expect(d.count == 0)
+    #expect(d.nextExpiry == nil)
+}
+

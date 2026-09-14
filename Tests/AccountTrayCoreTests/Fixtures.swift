@@ -53,6 +53,34 @@ enum Fixtures {
      "secondary_window":{"used_percent":84,"limit_window_seconds":604800,"reset_after_seconds":469700,"reset_at":1781889292}}}
     """#
 
+    // Codex GET /wham/usage with banked usage-limit resets — NOT captured: the one live GET made
+    // for #11 answered 401 token_expired (the token was deliberately not refreshed). Synthesized
+    // from `RateLimitStatusPayload` (codex-backend-openapi-models) plus the reference client's
+    // `rate_limit_reset_credits: { available_count }`. `credits` is the unrelated purchased
+    // balance and must not be read as the reset count.
+    static let codexUsageWithResetCredits = #"""
+    {"plan_type":"plus","rate_limit":{"allowed":true,"limit_reached":false,
+     "primary_window":{"used_percent":42,"limit_window_seconds":18000,"reset_after_seconds":9000,"reset_at":1781437426},
+     "secondary_window":{"used_percent":84,"limit_window_seconds":604800,"reset_after_seconds":469700,"reset_at":1781889292}},
+     "credits":{"has_credits":false,"unlimited":false,"balance":"0"},
+     "rate_limit_reset_credits":{"available_count":2},
+     "spend_control":null,"additional_rate_limits":null,"rate_limit_reached_type":null}
+    """#
+
+    // Codex GET /wham/rate-limit-reset-credits — NOT captured, same reason as above. Shape per the
+    // reference client: RFC 3339 `granted_at` / `expires_at` strings, `expires_at` nullable.
+    static let codexResetCreditsDetails = #"""
+    {"available_count":2,"credits":[
+      {"id":"rc_1","reset_type":"usage_limit","status":"available","granted_at":"2026-09-03T10:00:00Z",
+       "expires_at":"2026-10-03T10:00:00Z","title":"Usage limit reset","description":null},
+      {"id":"rc_2","reset_type":"usage_limit","status":"consumed","granted_at":"2026-08-01T10:00:00Z",
+       "expires_at":"2026-08-31T10:00:00Z","title":"Usage limit reset","description":null},
+      {"id":"rc_3","reset_type":"usage_limit","status":"available","granted_at":"2026-09-10T10:00:00Z",
+       "expires_at":"2026-10-10T10:00:00.123Z","title":null,"description":null},
+      {"id":"rc_4","reset_type":"usage_limit","status":"available","granted_at":"2026-09-11T10:00:00Z",
+       "expires_at":null,"title":null,"description":null}]}
+    """#
+
     // Gemini :loadCodeAssist (tier)
     static let geminiLoad = #"""
     {"currentTier":{"id":"free-tier","name":"Free"},"cloudaicompanionProject":"gen-lang-client-123"}

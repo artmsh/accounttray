@@ -159,6 +159,19 @@ struct CompactAccountRow: View {
                                   usedPct: win.usedPct)
                 }
                 Spacer(minLength: 4)
+                if let banked = vm.resetCreditCount {
+                    // Banked usage-limit resets. The plan chip's quiet shape, not an accent: it is
+                    // a spare the user holds, not a state that wants attention.
+                    Text("↺\(banked)")
+                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(t.text2)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.vertical, 1.5)
+                        .padding(.horizontal, 5)
+                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(t.card))
+                        .help("\(banked) banked usage-limit reset\(banked == 1 ? "" : "s")")
+                }
                 if let reset = vm.primaryReset {
                     HStack(spacing: 3) {
                         Image(systemName: "clock")
@@ -289,6 +302,10 @@ struct AccountDetail: View {
                 EmptyView()
             }
 
+            if let banked = vm.resetCreditText {
+                bankedResets(t, banked)
+            }
+
             if let credits = vm.credits {
                 creditBalance(t, credits)
             }
@@ -359,6 +376,23 @@ struct AccountDetail: View {
                 .foregroundColor(t.text2))
                 .font(.system(size: 13, design: .monospaced))
                 .foregroundStyle(t.text)
+        }
+        .padding(.init(top: 8, leading: 14, bottom: 8, trailing: 14))
+    }
+
+    /// Banked usage-limit resets: how many, and when the first of them lapses. Not titled "Resets" —
+    /// every window line above already reads "Resets …" for its own rollover.
+    private func bankedResets(_ t: Tokens, _ text: String) -> some View {
+        HStack(spacing: 8) {
+            Text("Banked resets")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(t.text)
+            Spacer(minLength: 8)
+            Text(text)
+                .font(.system(size: 10.5, design: .monospaced))
+                .foregroundStyle(t.text2)
+                .lineLimit(1)
+                .fixedSize()
         }
         .padding(.init(top: 8, leading: 14, bottom: 8, trailing: 14))
     }

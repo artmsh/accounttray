@@ -649,6 +649,31 @@ popover is opened to find out why. `RowVM.windows` carry each window's elapsed m
 (5h, 7d/1w, 30d/1m for Free ChatGPT plans); Gemini's
 rolling buckets report no window length, so they pass nil and stay the plain two-part meter.
 
+### Window titles and countdowns
+
+The detail panel lists every window a provider reports, so each title has to be distinct. Titles
+come from `WindowPeriod`: "5-hour window", "Daily window", "Weekly window", "Monthly window"; a
+model-scoped window drops "window" and names its model — Claude's "Weekly · Sonnet" and
+"Weekly · Opus" under the plain "Weekly window". The compact row still prints only the first two
+windows ("5h", "1w" / "1m"). Countdowns switch to days past a day — "29d 8h", never "704h 33m" —
+in the collapsed row's clock and in alert bodies alike.
+
+### Banked resets (Codex)
+
+Banked usage-limit resets are a spare the user holds, not a state that wants attention, so both
+surfaces are quiet and both vanish when the count is zero or unreported.
+
+- **Collapsed row** a `↺2` chip between the meters and the clock, in the plan chip's shape — 9.5 pt
+  semibold monospaced, `Tokens.text2` on `Tokens.card`, 4 pt radius, `.fixedSize()` — with a
+  "2 banked usage-limit resets" tooltip. Two digits and an "Active" pill still leave the line whole
+  at 362 pt (`METER_OUT` sheet `windowed-rows-*`).
+- **Detail panel** one row under the windows and above the credit balance, in the balance row's
+  shape: "Banked resets" at 11.5 pt semibold left, "2 · next expires Oct 3" at 10.5 pt monospaced
+  `Tokens.text2` right (`Tray.monthDay`). Not titled "Resets" — every window line above already
+  reads "Resets …" for its own rollover. Without an expiry the figure is the count alone.
+- No redeem action: redeeming is the CLI's `/usage` flow, and a button that spends a reset from a
+  menu-bar popover is too easy to hit by accident.
+
 ### Extra-usage line
 
 The detail footer reads extra usage as spend *against a ceiling* — "Extra **$3.20** / $50.00" — so

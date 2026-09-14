@@ -24,8 +24,10 @@ public enum CodexRateLimitParser {
         public var windows: [Window]
         /// `limit_reached: true` or `allowed: false` — blocked now, whatever the windows read.
         public var limitReached: Bool
-        public init(windows: [Window] = [], limitReached: Bool = false) {
-            self.windows = windows; self.limitReached = limitReached
+        /// `/wham/usage` only; the log never carries it.
+        public var resetCredits: ResetCredits?
+        public init(windows: [Window] = [], limitReached: Bool = false, resetCredits: ResetCredits? = nil) {
+            self.windows = windows; self.limitReached = limitReached; self.resetCredits = resetCredits
         }
     }
 
@@ -50,13 +52,32 @@ public enum CodexRateLimitParser {
     /// `codex-backend-openapi-models`: `rate_limit.{allowed,limit_reached,{primary,secondary}_window
     /// .{used_percent,limit_window_seconds,reset_after_seconds,reset_at}}` (snake_case on the wire,
     /// unlike the log-scrape's `primary`/`secondary` keys).
+    ///
+    /// Beside `rate_limit` sits `rate_limit_reset_credits: { available_count }`, the banked
+    /// usage-limit resets. Not `credits` — that is the purchased balance, a different thing.
     public static func snapshot(fromUsage data: Data) throws -> Snapshot {
-        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let rateLimit = obj["rate_limit"] as? [String: Any] else { return Snapshot() }
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return Snapshot() }
+        let resetCredits = ((obj["rate_limit_reset_credits"] as? [String: Any])?["available_count"] as? NSNumber)
+            .map { ResetCredits(count: $0.intValue, nextExpiry: nil) }
+        guard let rateLimit = obj["rate_limit"] as? [String: Any] else {
+            return Snapshot(resetCredits: resetCredits)
+        }
         let windows = [("primary_window", "5h"), ("secondary_window", "7d")].compactMap { key, defaultLabel in
             (rateLimit[key] as? [String: Any]).flatMap { window(from: $0, defaultLabel: defaultLabel) }
         }
-        return Snapshot(windows: windows, limitReached: limitReached(rateLimit))
+        return Snapshot(windows: windows, limitReached: limitReached(rateLimit), resetCredits: resetCredits)
+    }
+
+    /// `GET /wham/rate-limit-reset-credits`: `{ available_count, credits: [{ id, reset_type, status,
+    /// granted_at, expires_at?, title? }] }`, timestamps RFC 3339. Only `status == "available"`
+    /// resets count toward the soonest expiry; a consumed or expired one is history.
+    public static func resetCreditDetails(_ data: Data) throws -> ResetCredits {
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        let credits = obj["credits"] as? [[String: Any]] ?? []
+        let available = credits.filter { ($0["status"] as? String)?.lowercased() == "available" }
+        let count = (obj["available_count"] as? NSNumber)?.intValue ?? available.count
+        let nextExpiry = available.compactMap { ($0["expires_at"] as? String).flatMap(DateParse.iso) }.min()
+        return ResetCredits(count: count, nextExpiry: nextExpiry)
     }
 
     /// Absent is not reached: only an explicit `limit_reached: true` or `allowed: false` counts.

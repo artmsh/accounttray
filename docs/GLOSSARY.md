@@ -174,18 +174,21 @@ no plan-window analogue, and a per-minute token bucket is not one.
 
 A persisted `rate_limits` object the Codex CLI writes into `~/.codex/logs_2.sqlite`. AccountTray
 reads the newest such row read-only + `immutable=1` so it never locks the running CLI's DB, and
-costs no quota. See also
-[live usage fallback](#live-usage-fallback). (Nothing to do with the
-[snapshot release](#snapshot-release), which is a build channel.)
+costs no quota. It is now the *fallback* behind the [live usage reading](#live-usage-reading): it
+belongs to whichever account the CLI last ran as, and recent CLI versions stopped logging it. Parsed
+into `CodexRateLimitParser.Snapshot { windows, limitReached, resetCredits }`, like the live body.
+(Nothing to do with the [snapshot release](#snapshot-release), which is a build channel.)
 [`Sources/AccountTrayCore/CodexUsageStore.swift`](../Sources/AccountTrayCore/CodexUsageStore.swift),
 [`parsers/CodexRateLimitParser.swift`](../Sources/AccountTrayCore/parsers/CodexRateLimitParser.swift)
 
-### live usage fallback
+### live usage reading
 
-When the SQLite scrape yields nothing (recent CLI versions stopped logging `rate_limits`), Codex
-usage is fetched from the `/wham/usage` status endpoint the CLI's own TUI reads — a `GET`, not a
-completion, so still no quota burn. Its wire shape is `rate_limit.{primary,secondary}_window`,
-unlike the log's `primary` / `secondary`.
+Codex usage is read first from the `/wham/usage` status endpoint the CLI's own TUI reads — a `GET`,
+not a completion, so no quota burn — with the SQLite [snapshot](#snapshot-codex) as the fallback when
+it answers non-200 or reports no windows. Live comes first because it is this credential's own
+reading and the only source of [reset credits](#reset-credits-banked-resets). Its wire shape is
+`rate_limit.{allowed,limit_reached,primary_window,secondary_window}` plus a top-level
+`rate_limit_reset_credits`, unlike the log's `primary` / `secondary`.
 [`providers/CodexProvider.swift`](../Sources/AccountTrayCore/providers/CodexProvider.swift),
 [`oauth/OAuthBuilders.swift`](../Sources/AccountTrayCore/oauth/OAuthBuilders.swift)
 
@@ -222,7 +225,7 @@ Error>]`; a missing credential is a `CoordinatorError.noCredential` failure, not
 ### usage report
 
 `UsageReport`, the single contract every provider returns: `plan`, `windows`, `buckets`, `extra`,
-`balance`, `nextBilling`, `staticLimits`, `unavailable`, `limitReached`. A provider fills only the fields its [quota
+`balance`, `nextBilling`, `staticLimits`, `unavailable`, `limitReached`, `resetCredits`. A provider fills only the fields its [quota
 model](#quota-model) has.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
 
@@ -253,6 +256,20 @@ pace length and the menu-bar glance cannot disagree about what a label means.
 [`Sources/AccountTray/CompactAccountRow.swift`](../Sources/AccountTray/CompactAccountRow.swift),
 [`TrayTheme.swift` (`RowVM`)](../Sources/AccountTray/TrayTheme.swift),
 [`StatusModel.glance(for:)`](../Sources/AccountTray/StatusModel.swift)
+
+### reset credits (banked resets)
+
+`ResetCredits { count, nextExpiry }` on `UsageReport.resetCredits`: Codex's banked usage-limit resets
+(Go/Plus/Pro/Business), each redeemable to clear a reached limit early and each expiring 30 days
+after it was credited. The count is `/wham/usage`'s `rate_limit_reset_credits.available_count`;
+`nextExpiry` is the soonest `expires_at` among `status == "available"` entries of
+`GET /wham/rate-limit-reset-credits`, asked for only when the count is non-zero and dropped (count
+kept) if that call fails. Not a window — nothing depletes — and not `credits`, which on the same
+body is the purchased balance. The popover shows a `↺N` chip and a "Banked resets" detail line, both
+hidden at zero; the app never redeems one.
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
+[`parsers/CodexRateLimitParser.swift`](../Sources/AccountTrayCore/parsers/CodexRateLimitParser.swift),
+[`providers/CodexProvider.swift`](../Sources/AccountTrayCore/providers/CodexProvider.swift)
 
 ### window period
 
