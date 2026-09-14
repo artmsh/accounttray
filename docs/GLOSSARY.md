@@ -65,6 +65,14 @@ Code-credentials` keychain item (account = `NSUserName()`), `~/.codex/auth.json`
 [`ActiveAccountWriter.swift`](../Sources/AccountTrayCore/ActiveAccountWriter.swift),
 [`providers/GeminiProvider.swift`](../Sources/AccountTrayCore/providers/GeminiProvider.swift)
 
+### native locations
+
+`NativeLocations`: the Claude CLI's keychain service/account and `~/.claude.json`, AccountTray's
+[switch record](#switch-record), and Codex's `auth.json` and log database, as one value.
+`NativeLocations.sandbox(root)` redirects all of them under a directory, which is what keeps a test
+from writing the real switch record through the one initializer whose default it forgot.
+[`Sources/AccountTrayCore/NativeLocations.swift`](../Sources/AccountTrayCore/NativeLocations.swift)
+
 ### secret store
 
 The `SecretStore` protocol (`get` / `set` / `delete` by `service` + `account`), deliberately
@@ -137,7 +145,9 @@ passes `state` only, no challenge or verifier. Note that the "waiting for browse
 ### provider
 
 The `Provider` protocol: `fetchUsage(_:account:)` returning a [usage report](#usage-report), plus
-`currentActiveEmail()`. Implementations may refresh tokens as a side effect.
+`currentActiveEmail()`. Implementations may refresh tokens as a side effect — for Claude, under the
+[shared grant](#shared-grant) rules, into the pool store `ProviderRegistry.all(poolStore:…)` was
+given, which must be the one the app reads.
 [`Sources/AccountTrayCore/Provider.swift`](../Sources/AccountTrayCore/Provider.swift)
 
 ### provider id
@@ -203,9 +213,10 @@ fix, `.http(_)` is not.
 
 ### provider registry
 
-`ProviderRegistry.all()`, the one `[ProviderID: any Provider]` the app runs on. It lives in Core
-rather than in `StatusModel` so the "every provider id has a provider" invariant can be tested
-without building a `StatusModel` (which reaches for the real keychain). A missing entry would
+`ProviderRegistry.all(poolStore:nativeStore:http:locations:)`, the one `[ProviderID: any Provider]`
+the app runs on. It takes the pool store explicitly — `StatusModel` passes the one it reads, so a
+rotated pair lands where the app looks (#13). It lives in Core rather than in `StatusModel` so the
+"every provider id has a provider" invariant can be tested without building a `StatusModel`. A missing entry would
 otherwise surface as a `noCredential` failure — the error row the API-key work exists to avoid.
 [`Sources/AccountTrayCore/Provider.swift`](../Sources/AccountTrayCore/Provider.swift)
 
@@ -375,7 +386,16 @@ Copying a pooled credential *into* the native location so that CLI starts using 
 read-merge-write of the keychain item; Codex is an atomic overwrite of `~/.codex/auth.json` (mode
 0600, `OPENAI_API_KEY` explicitly null, `last_refresh` carried verbatim). Because it swaps live
 credentials, the popover asks for confirmation first ("Use" → confirm → toast).
-[`Sources/AccountTrayCore/ActiveAccountWriter.swift`](../Sources/AccountTrayCore/ActiveAccountWriter.swift),
+
+Before overwriting, the departing native copy is **adopted** into the pool: it is the copy the CLI
+kept refreshing, and switching back later would otherwise install a refresh token the provider has
+already spent. Codex's `auth.json` is attributed by [account id](#codex-account-id) (plus the id
+token's email when several pooled accounts share the id); Claude Code's item by an equal refresh
+token, else by `/api/oauth/profile` on its own access token. A copy that cannot be attributed is
+not adopted anywhere, and an adoption the pool store refuses fails the switch before anything
+native is overwritten.
+[`Sources/AccountTrayCore/AccountSwitcher.swift`](../Sources/AccountTrayCore/AccountSwitcher.swift),
+[`ActiveAccountWriter.swift`](../Sources/AccountTrayCore/ActiveAccountWriter.swift),
 [`StatusModel.requestSwitch` / `confirmSwitch`](../Sources/AccountTray/StatusModel.swift)
 
 ### Claude merge
@@ -384,6 +404,20 @@ Replacing only the `claudeAiOauth` sub-object of the Claude CLI's keychain blob 
 sibling key (notably `mcpOAuth`). A present-but-non-JSON blob throws `malformedExistingBlob` rather
 than being overwritten.
 [`Sources/AccountTrayCore/ClaudeMerge.swift`](../Sources/AccountTrayCore/ClaudeMerge.swift)
+
+### shared grant
+
+What a Claude "Use" leaves behind: the pooled credential and Claude Code's keychain item are one
+OAuth grant with one current refresh token, and a refresh token is spent by exchanging it. So when a
+pooled Claude token nears expiry, `ClaudeProvider` first reads Claude Code's item. If it holds this
+account's grant — the same refresh token, or a different fresh pair that `/api/oauth/profile` says
+is this account's, or an expired one the [two markers](#two-marker-resolution) attribute to it — a
+fresh pair is **adopted** into the pool with no exchange (Claude Code owns rotation), and an expired
+one is exchanged using Claude Code's token and **written back** only if the item still holds that
+token. Only a grant Claude Code does not hold is exchanged from the pool. Each refresh token is
+exchanged at most once per process (`RefreshLedger`), however many refreshes overlap, and a pair
+the pool store refused to save is held and saved on a later refresh rather than lost.
+[`Sources/AccountTrayCore/providers/ClaudeProvider.swift`](../Sources/AccountTrayCore/providers/ClaudeProvider.swift)
 
 ### CLI marker
 
@@ -763,6 +797,18 @@ is why keychain ACLs stop matching and the [vault](#vault) exists; a Developer I
 `--uitesting` swaps in an in-memory secret store and a throwaway config file so an XCUITest run
 never touches the real Keychain, the real config, or the provider-native locations.
 [`Sources/AccountTray/AppEnv.swift`](../Sources/AccountTray/AppEnv.swift)
+
+### hermetic test defaults
+
+Inside `swift test` (detected by XCTest being loaded, `AppEnv.isUnitTesting`) every `AppEnv`
+default is a throwaway: in-memory pool and native stores, no vault, a per-process scratch config,
+alert state and [native locations](#native-locations), and an `OfflineHTTPClient` that refuses every
+request. App-target tests still build their models over a `TestSandbox` so they can assert on what
+was written; the defaults are the backstop for the one a test forgets. Before this, launching an
+`AppDelegate` in a test refreshed the user's real accounts, which could rotate a real Claude refresh
+token.
+[`Sources/AccountTray/AppEnv.swift`](../Sources/AccountTray/AppEnv.swift),
+[`Tests/AccountTrayAppTests/TestSandbox.swift`](../Tests/AccountTrayAppTests/TestSandbox.swift)
 
 ---
 

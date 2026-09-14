@@ -23,6 +23,13 @@ public struct ActiveDetector: Sendable {
         self.claudeConfigURL = claudeConfigURL; self.claudeSwitchRecordURL = claudeSwitchRecordURL
     }
 
+    public init(pool: KeychainPool, nativeStore: SecretStore, http: HTTPClient, locations: NativeLocations) {
+        self.init(pool: pool, nativeStore: nativeStore, http: http,
+                  claudeService: locations.claudeService, claudeAccount: locations.claudeAccount,
+                  codexAuthURL: locations.codexAuthURL, claudeConfigURL: locations.claudeConfigURL,
+                  claudeSwitchRecordURL: locations.claudeSwitchRecordURL)
+    }
+
     public func activeEmail(provider: ProviderID, candidates: [Account]) async -> String? {
         switch provider {
         case .claude:

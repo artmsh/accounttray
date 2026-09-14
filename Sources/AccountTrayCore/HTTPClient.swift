@@ -26,6 +26,16 @@ public struct URLSessionHTTPClient: HTTPClient {
     }
 }
 
+/// Refuses every request without touching the network. What the app target's defaults resolve to
+/// under `swift test`, so a test that forgets to inject a stub fails a fetch instead of calling a
+/// provider with a real account's token.
+public struct OfflineHTTPClient: HTTPClient {
+    public init() {}
+    public func send(_ req: HTTPRequest) async throws -> (Data, Int) {
+        throw URLError(.notConnectedToInternet)
+    }
+}
+
 /// Test double. `@unchecked Sendable` is only honest because every access to `responses` goes
 /// through the lock — tests hand the same stub to concurrently running provider tasks.
 public final class StubHTTPClient: HTTPClient, @unchecked Sendable {

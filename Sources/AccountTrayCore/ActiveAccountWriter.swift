@@ -1,6 +1,6 @@
 import Foundation
 
-public struct ActiveAccountWriter {
+public struct ActiveAccountWriter: Sendable {
     let secretStore: SecretStore
     let claudeService: String
     let claudeAccount: String
@@ -18,6 +18,12 @@ public struct ActiveAccountWriter {
         self.claudeAccount = claudeAccount
         self.codexAuthURL = codexAuthURL
         self.claudeSwitchRecordURL = claudeSwitchRecordURL
+    }
+
+    public init(secretStore: SecretStore, locations: NativeLocations) {
+        self.init(secretStore: secretStore, claudeService: locations.claudeService,
+                  claudeAccount: locations.claudeAccount, codexAuthURL: locations.codexAuthURL,
+                  claudeSwitchRecordURL: locations.claudeSwitchRecordURL)
     }
 
     /// Read-merge-write the Claude keychain item, preserving mcpOAuth + unknown keys.

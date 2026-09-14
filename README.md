@@ -133,7 +133,10 @@ Accounts live in `~/.config/account-tray/config.json` as `{provider, email}` pai
 live in the app's own macOS Keychain pool (`dev.corevector.accounttray`). Add accounts via the
 menu-bar **＋** → provider → browser sign-in, or → API key for the key-based providers. Switching writes the provider's native location
 (Claude Keychain item — merged to preserve the sibling `mcpOAuth` tokens; Codex `auth.json`,
-written atomically).
+written atomically), after first saving the departing account's CLI-refreshed tokens back into the
+pool. A Claude account that is also Claude Code's current login is never refreshed out from under
+it: AccountTray adopts Claude Code's newer tokens instead, and when both copies have expired it
+refreshes once and writes the new pair back into Claude Code's item.
 
 **Gemini project quota (optional, config.json only):** set `gcpProject` on a Gemini account entry
 to add a static RPM/RPD/TPM/TPD panel — GCP-project ceilings from `serviceusage.googleapis.com`,
@@ -192,7 +195,7 @@ The Nix flake pins `packages.default` to the newest `v<VERSION>` release (`nix/p
 
 ```sh
 swift build           # build
-swift test            # unit tests (Core + app logic)
+swift test            # unit tests (Core + app logic); no network, vault, real credentials or $HOME writes
 ./packaging/bundle.sh # build + version-stamp + sign AccountTray.app (ad-hoc by default)
 ./packaging/notarize.sh # notarize + staple a Developer-ID-signed AccountTray.app (see docs/DISTRIBUTION.md)
 

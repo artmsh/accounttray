@@ -2,11 +2,17 @@ import Testing
 import Foundation
 @testable import AccountTrayCore
 
+/// A directory that is never created: the Claude markers read from it find nothing.
+private func scratchRoot() -> URL {
+    URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("providers-\(UUID().uuidString)")
+}
+
 @Test func claudeProviderBuildsReportFromStub() async throws {
     let http = StubHTTPClient()
     http.responses["https://api.anthropic.com/api/oauth/usage"] = .init(status: 200, body: Data(Fixtures.claudeUsage.utf8))
     http.responses["https://api.anthropic.com/api/oauth/profile"] = .init(status: 200, body: Data(Fixtures.claudeProfile.utf8))
-    let p = ClaudeProvider(http: http)
+    let p = ClaudeProvider(http: http, pool: KeychainPool(store: InMemorySecretStore()),
+                           nativeStore: InMemorySecretStore(), locations: .sandbox(scratchRoot()))
     let acc = Account(provider: .claude, email: "a@x")
     let report = try await p.fetchUsage(.claude(ClaudeCred(accessToken: "t", scopes: [])), account: acc)
     #expect(report.plan == "Max")
@@ -21,7 +27,7 @@ import Foundation
     http.responses["https://api.anthropic.com/api/oauth/profile"] = .init(status: 200, body: Data(Fixtures.claudeProfile.utf8))
     let poolStore = InMemorySecretStore()
     let pool = KeychainPool(store: poolStore)
-    let p = ClaudeProvider(http: http, pool: pool)
+    let p = ClaudeProvider(http: http, pool: pool, nativeStore: InMemorySecretStore(), locations: .sandbox(scratchRoot()))
     let acc = Account(provider: .claude, email: "a@x")
     let expired = ClaudeCred(accessToken: "OLD", refreshToken: "OLDR",
                               expiresAt: Int64(Date().timeIntervalSince1970 * 1000) - 60_000, scopes: [])
@@ -39,7 +45,8 @@ import Foundation
     // No refresh stub registered — a call to it would 404 and the whole fetch would throw.
     http.responses["https://api.anthropic.com/api/oauth/usage"] = .init(status: 200, body: Data(Fixtures.claudeUsage.utf8))
     http.responses["https://api.anthropic.com/api/oauth/profile"] = .init(status: 200, body: Data(Fixtures.claudeProfile.utf8))
-    let p = ClaudeProvider(http: http, pool: KeychainPool(store: InMemorySecretStore()))
+    let p = ClaudeProvider(http: http, pool: KeychainPool(store: InMemorySecretStore()),
+                           nativeStore: InMemorySecretStore(), locations: .sandbox(scratchRoot()))
     let acc = Account(provider: .claude, email: "a@x")
     let fresh = ClaudeCred(accessToken: "STILLGOOD", refreshToken: "R",
                             expiresAt: Int64(Date().timeIntervalSince1970 * 1000) + 3_600_000, scopes: [])

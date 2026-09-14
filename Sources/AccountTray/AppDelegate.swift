@@ -5,18 +5,34 @@ import AccountTrayCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    let model = StatusModel()
+    let model: StatusModel
     /// `var` so tests can substitute a hermetic model (empty roots, no cache file) before
     /// opening the window — the default one scans the real home directory.
-    var statsModel = StatsModel()
+    var statsModel: StatsModel
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var settingsController: NSWindowController?
     private var statsController: NSWindowController?
     private var glanceCancellable: AnyCancellable?
 
+    /// What `NSApplicationDelegateAdaptor` calls in the real app.
+    override convenience init() {
+        self.init(model: StatusModel(), statsModel: StatsModel())
+    }
+
+    /// Tests hand in their own models. `applicationDidFinishLaunching` starts `model` — config load,
+    /// vault migration, and a refresh across every provider — so a delegate whose model was swapped
+    /// only *after* launch has already run all of that against the real defaults.
+    init(model: StatusModel, statsModel: StatsModel) {
+        self.model = model
+        self.statsModel = statsModel
+        super.init()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        QuitLog.installSignalHandlers()
+        // Ignoring SIGINT/SIGTERM in a test process would leave `swift test` un-interruptible, and
+        // a signal would append to the user's real quit.log.
+        if !AppEnv.isUnitTesting { QuitLog.installSignalHandlers() }
         model.start()
         setupStatusItem()
         // QA seam: bring up the usage window without the menu-bar dance, so the real app (not

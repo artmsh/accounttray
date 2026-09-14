@@ -4,8 +4,25 @@ import AccountTrayCore
 /// Test seam: when launched with `--uitesting`, the app uses an in-memory credential store
 /// and a throwaway config file so XCUITest never touches the real Keychain, the real
 /// `~/.config/account-tray/config.json`, or the real provider native locations.
+///
+/// The same holds inside `swift test`: every default below resolves to a throwaway location when
+/// XCTest is loaded into the process. App-target tests construct `StatusModel` and `AppDelegate`,
+/// and a default that reached the real vault, keychain or `/api/oauth/token` from there could
+/// rotate a real Claude refresh token out from under Claude Code (#13). Tests still inject their
+/// own stores; this is the backstop for the default nobody remembered to override.
 enum AppEnv {
     static let isUITesting = CommandLine.arguments.contains("--uitesting")
+
+    /// The production app never links XCTest, so its presence is an unambiguous marker of a test
+    /// process — unlike an environment variable, which `swift test` and Xcode set differently.
+    static let isUnitTesting = NSClassFromString("XCTestCase") != nil
+
+    static var isHermetic: Bool { isUITesting || isUnitTesting }
+
+    /// Per-process scratch root for unit-test defaults, so parallel test processes never share a
+    /// config file or a switch record.
+    private static let unitTestRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent("accounttray-unittest-\(ProcessInfo.processInfo.processIdentifier)")
 
     /// One shared in-memory store so pool/writer/detector all see the same data under test.
     static let memoryStore = InMemorySecretStore()
@@ -22,7 +39,7 @@ enum AppEnv {
     /// keychain access to its own items after every unsigned rebuild. Provider-native items
     /// (`nativeStore`) are unaffected; they belong to other tools and stay where those tools put them.
     /// A configuration that exists but is half-written is reported, not ignored.
-    static let vaultLoad: Result<VaultConfig?, Error> = isUITesting
+    static let vaultLoad: Result<VaultConfig?, Error> = isHermetic
         ? .success(nil)
         : Result { try VaultConfigLoader.load() }
 
@@ -34,7 +51,7 @@ enum AppEnv {
     /// A one-line description of the credential backend for the Settings pane: which store is in
     /// use, and — when it is the vault — whether it has answered yet.
     static var secretBackendSummary: String {
-        if isUITesting { return "In-memory (UI testing)" }
+        if isHermetic { return isUITesting ? "In-memory (UI testing)" : "In-memory (unit testing)" }
         if case .failure(let err) = vaultLoad { return "Keychain — vault config ignored: \(err)" }
         guard let vault else { return "macOS Keychain" }
         let warning = VaultConfigLoader.isOverlyPermissive() ? " (config file is group/world-readable)" : ""
@@ -47,7 +64,7 @@ enum AppEnv {
 
     /// Store for the app's own credential pool: the vault when configured, the keychain otherwise.
     static var secretStore: SecretStore {
-        if isUITesting { return memoryStore }
+        if isHermetic { return memoryStore }
         return vault ?? keychainStore
     }
 
@@ -58,7 +75,27 @@ enum AppEnv {
     /// ("Always Allow") handles prompt-avoidance persistently, which an in-process cache cannot.
     /// The vault cannot serve these: the item is the Claude CLI's, and the CLI reads it from the
     /// keychain and nowhere else.
-    static var nativeStore: SecretStore { isUITesting ? memoryStore : realKeychain }
+    static var nativeStore: SecretStore { isHermetic ? memoryStore : realKeychain }
+
+    /// Paths of the provider CLIs' own files and of AccountTray's switch record. Redirected under
+    /// test for the same reason `nativeStore` is: a switch writes `~/.codex/auth.json` and the
+    /// switch record, and detection reads `~/.claude.json`.
+    static var nativeLocations: NativeLocations {
+        if isUnitTesting { return .sandbox(unitTestRoot) }
+        if isUITesting {
+            return .sandbox(FileManager.default.temporaryDirectory.appendingPathComponent("accounttray-uitest-native"))
+        }
+        return .standard
+    }
+
+    /// Unit tests get a client that refuses every request; a test that needs responses injects a
+    /// stub. UI testing keeps the real client, as before.
+    static var http: HTTPClient { isUnitTesting ? OfflineHTTPClient() : URLSessionHTTPClient() }
+
+    /// `nil` means `AlertStateStore`'s own default under Application Support.
+    static var alertStateURL: URL? {
+        isUnitTesting ? unitTestRoot.appendingPathComponent("alert-state.json") : nil
+    }
 
     /// One-time move of the pool out of the keychain and into the vault. Reads the keychain for
     /// accounts the vault does not have yet — which prompts once per account, the last time it
@@ -80,7 +117,8 @@ enum AppEnv {
     }
 
     static var configURL: URL {
-        isUITesting
+        if isUnitTesting { return unitTestRoot.appendingPathComponent("config.json") }
+        return isUITesting
             ? FileManager.default.temporaryDirectory.appendingPathComponent("accounttray-uitest-config.json")
             : AppConfig.defaultURL
     }

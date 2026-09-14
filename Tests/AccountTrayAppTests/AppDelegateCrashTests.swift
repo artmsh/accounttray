@@ -6,10 +6,18 @@ import SwiftUI
 /// Reproduces the reported crash sequence entirely in-process (no synthetic OS-level input,
 /// no live desktop interaction — direct calls into the exact AppDelegate methods AppKit would
 /// invoke): open popover → open Settings (gear) → close Settings (Done) → reopen popover.
+///
+/// The delegate is built over a `TestSandbox`: `applicationDidFinishLaunching` starts the model,
+/// and with the production defaults that start was a refresh against the user's real vault,
+/// keychain and provider APIs — enough to rotate a real Claude refresh token (#13).
 @MainActor
 final class AppDelegateCrashTests: XCTestCase {
+    private var sandbox: TestSandbox!
+    override func setUp() { super.setUp(); sandbox = TestSandbox() }
+    override func tearDown() { sandbox = nil; super.tearDown() }
+
     func testReopenPopoverAfterClosingSettingsDoesNotCrash() throws {
-        let delegate = AppDelegate()
+        let delegate = sandbox.appDelegate()
         delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
 
         // 1. open popup (tap status item)
@@ -43,7 +51,7 @@ final class AppDelegateCrashTests: XCTestCase {
     /// bypassing NSPopover/the status item entirely — `swift test`'s process has no real
     /// menu-bar/window-server context for NSPopover.show() to size against.
     func testMenuViewStillSizesItsWindowWithAutomaticSizingDisabled() throws {
-        let model = StatusModel()
+        let model = sandbox.model()
         let vc = NSHostingController(rootView: MenuView(model: model))
         vc.sizingOptions = []   // mirrors AppDelegate.setupStatusItem's fix
         let window = NSWindow(contentViewController: vc)
