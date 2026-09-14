@@ -65,6 +65,14 @@ Code-credentials` keychain item (account = `NSUserName()`), `~/.codex/auth.json`
 [`ActiveAccountWriter.swift`](../Sources/AccountTrayCore/ActiveAccountWriter.swift),
 [`providers/GeminiProvider.swift`](../Sources/AccountTrayCore/providers/GeminiProvider.swift)
 
+### native locations
+
+`NativeLocations`: the Claude CLI's keychain service/account and `~/.claude.json`, AccountTray's
+[switch record](#switch-record), and Codex's `auth.json` and log database, as one value.
+`NativeLocations.sandbox(root)` redirects all of them under a directory, which is what keeps a test
+from writing the real switch record through the one initializer whose default it forgot.
+[`Sources/AccountTrayCore/NativeLocations.swift`](../Sources/AccountTrayCore/NativeLocations.swift)
+
 ### secret store
 
 The `SecretStore` protocol (`get` / `set` / `delete` by `service` + `account`), deliberately
@@ -763,6 +771,18 @@ is why keychain ACLs stop matching and the [vault](#vault) exists; a Developer I
 `--uitesting` swaps in an in-memory secret store and a throwaway config file so an XCUITest run
 never touches the real Keychain, the real config, or the provider-native locations.
 [`Sources/AccountTray/AppEnv.swift`](../Sources/AccountTray/AppEnv.swift)
+
+### hermetic test defaults
+
+Inside `swift test` (detected by XCTest being loaded, `AppEnv.isUnitTesting`) every `AppEnv`
+default is a throwaway: in-memory pool and native stores, no vault, a per-process scratch config,
+alert state and [native locations](#native-locations), and an `OfflineHTTPClient` that refuses every
+request. App-target tests still build their models over a `TestSandbox` so they can assert on what
+was written; the defaults are the backstop for the one a test forgets. Before this, launching an
+`AppDelegate` in a test refreshed the user's real accounts, which could rotate a real Claude refresh
+token.
+[`Sources/AccountTray/AppEnv.swift`](../Sources/AccountTray/AppEnv.swift),
+[`Tests/AccountTrayAppTests/TestSandbox.swift`](../Tests/AccountTrayAppTests/TestSandbox.swift)
 
 ---
 

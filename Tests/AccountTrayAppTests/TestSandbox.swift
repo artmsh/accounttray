@@ -1,0 +1,47 @@
+import Foundation
+import AccountTrayCore
+@testable import AccountTray
+
+/// Everything a `StatusModel` or `AppDelegate` can reach, pointed at a throwaway directory, two
+/// in-memory secret stores and a stub HTTP client. The app-target defaults are already hermetic
+/// under `swift test` (see `AppEnv`); a test builds on this instead so it can see, and assert on,
+/// the very stores and files the model writes.
+@MainActor
+final class TestSandbox {
+    let root: URL
+    /// The app pool (`AppEnv.secretStore` in production: the vault or the cached keychain).
+    let poolStore = InMemorySecretStore()
+    /// Provider-native items (`AppEnv.nativeStore` in production: the uncached keychain).
+    let nativeStore = InMemorySecretStore()
+    let http = StubHTTPClient()
+
+    init() {
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("accounttray-sandbox-\(UUID().uuidString)")
+    }
+
+    deinit { try? FileManager.default.removeItem(at: root) }
+
+    var locations: NativeLocations { .sandbox(root) }
+    var pool: KeychainPool { KeychainPool(store: poolStore) }
+
+    /// `providers: nil` means the real registry, built by the model over this sandbox.
+    func model(providers: [ProviderID: any Provider]? = [:]) -> StatusModel {
+        StatusModel(secretStore: poolStore,
+                    configURL: root.appendingPathComponent("config.json"),
+                    providers: providers,
+                    nativeStore: nativeStore,
+                    locations: locations,
+                    http: http,
+                    alertStateURL: root.appendingPathComponent("alert-state.json"))
+    }
+
+    func statsModel() -> StatsModel {
+        StatsModel(roots: .init(claudeProjects: nil, codexSessions: nil, geminiTmp: nil),
+                   cacheURL: nil, pricingURL: nil)
+    }
+
+    func appDelegate() -> AppDelegate {
+        AppDelegate(model: model(), statsModel: statsModel())
+    }
+}

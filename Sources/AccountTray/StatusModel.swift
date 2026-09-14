@@ -33,30 +33,38 @@ final class StatusModel: ObservableObject {
     private let pool: KeychainPool
     private let configURL: URL
     private let writer: ActiveAccountWriter
-    private let alertCoordinator = AlertCoordinator(delivery: SystemNotificationDelivery.shared)
+    private let alertCoordinator: AlertCoordinator
     private var timer: Timer?
 
     private let providers: [ProviderID: any Provider]
     private let detector: ActiveDetector
 
-    /// `providers` and `nativeStore` are injected for the same reason `secretStore` and `configURL`
-    /// are: every mutating call ends in `Task { await refresh() }`, which fans out over the real
-    /// provider registry (live HTTPS to the provider APIs, with whatever key the pool hands back)
-    /// and asks `ActiveDetector` to read the provider-native locations. A test that leaves those on
-    /// their defaults makes network calls and reads the user's real Keychain and `~/.claude` from a
-    /// detached task that outlives the assertions. Pass an empty registry to keep a test's refresh
-    /// inert.
+    /// `providers`, `nativeStore`, `locations`, `http` and `alertStateURL` are injected for the same
+    /// reason `secretStore` and `configURL` are: every mutating call ends in `Task { await refresh() }`,
+    /// which fans out over the provider registry (live HTTPS to the provider APIs, with whatever
+    /// key the pool hands back — and, for an expiring Claude token, a refresh-token rotation), asks
+    /// `ActiveDetector` to read the provider-native locations, and rewrites the alert state file.
+    /// A switch writes the switch record and `~/.codex/auth.json`. A test that leaves any of these
+    /// on their production values reaches the user's real accounts from a detached task that
+    /// outlives the assertions. Under `swift test` the `AppEnv` defaults are already throwaway;
+    /// pass an empty registry to keep a test's refresh inert.
+    ///
+    /// `providers: nil` builds the real registry over the injected `http` and `locations`.
     init(secretStore: SecretStore = AppEnv.secretStore,
          configURL: URL = AppEnv.configURL,
-         providers: [ProviderID: any Provider] = ProviderRegistry.all(),
+         providers: [ProviderID: any Provider]? = nil,
          nativeStore: SecretStore = AppEnv.nativeStore,
-         writer: ActiveAccountWriter? = nil) {
+         locations: NativeLocations = AppEnv.nativeLocations,
+         http: HTTPClient = AppEnv.http,
+         alertStateURL: URL? = AppEnv.alertStateURL) {
         let pool = KeychainPool(store: secretStore)
         self.pool = pool
         self.configURL = configURL
-        self.providers = providers
-        self.writer = writer ?? ActiveAccountWriter(secretStore: nativeStore)
-        self.detector = ActiveDetector(pool: pool, nativeStore: nativeStore)
+        self.providers = providers ?? ProviderRegistry.all(http: http, locations: locations)
+        self.writer = ActiveAccountWriter(secretStore: nativeStore, locations: locations)
+        self.detector = ActiveDetector(pool: pool, nativeStore: nativeStore, http: http, locations: locations)
+        self.alertCoordinator = AlertCoordinator(store: AlertStateStore(url: alertStateURL),
+                                                 delivery: SystemNotificationDelivery.shared)
     }
 
     func start() {

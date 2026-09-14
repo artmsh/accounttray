@@ -20,6 +20,12 @@ public struct ActiveAccountWriter {
         self.claudeSwitchRecordURL = claudeSwitchRecordURL
     }
 
+    public init(secretStore: SecretStore, locations: NativeLocations) {
+        self.init(secretStore: secretStore, claudeService: locations.claudeService,
+                  claudeAccount: locations.claudeAccount, codexAuthURL: locations.codexAuthURL,
+                  claudeSwitchRecordURL: locations.claudeSwitchRecordURL)
+    }
+
     /// Read-merge-write the Claude keychain item, preserving mcpOAuth + unknown keys.
     ///
     /// `email` is what the switch just made active, and it is not optional: recording it is what

@@ -69,11 +69,17 @@ public protocol APIKeyProvider: Provider {
 /// The providers the app runs, one per `ProviderID`. Lives here rather than in the app target so
 /// the "every provider id has a provider" invariant is testable without building a `StatusModel`
 /// (which reaches for the real keychain).
+///
+/// `http` and `locations` are parameters so the app target's test defaults can build the real
+/// registry without it reaching the network or the user's CLI files.
 public enum ProviderRegistry {
-    public static func all() -> [ProviderID: any Provider] {
-        [.claude: ClaudeProvider(), .codex: CodexProvider(),
-         .gemini: GeminiProvider(), .deepseek: DeepSeekProvider(),
-         .anthropicAPI: AnthropicAPIProvider(), .openaiAPI: OpenAIAPIProvider(),
-         .openrouter: OpenRouterProvider(), .vercelAIGateway: VercelAIGatewayProvider()]
+    public static func all(http: HTTPClient = URLSessionHTTPClient(),
+                           locations: NativeLocations = .standard) -> [ProviderID: any Provider] {
+        [.claude: ClaudeProvider(http: http),
+         .codex: CodexProvider(usageStore: CodexUsageStore(dbPath: locations.codexLogsPath),
+                               http: http, authURL: locations.codexAuthURL),
+         .gemini: GeminiProvider(http: http), .deepseek: DeepSeekProvider(http: http),
+         .anthropicAPI: AnthropicAPIProvider(http: http), .openaiAPI: OpenAIAPIProvider(http: http),
+         .openrouter: OpenRouterProvider(http: http), .vercelAIGateway: VercelAIGatewayProvider(http: http)]
     }
 }

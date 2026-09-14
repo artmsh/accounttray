@@ -191,11 +191,10 @@ final class SwitchIsolationTests: XCTestCase {
         try pool.save(.codex(CodexCred(accessToken: "access", accountId: "account",
                                        idToken: "id", refreshToken: "refresh", lastRefresh: "now")),
                       for: codex)
-        let writer = ActiveAccountWriter(secretStore: nativeStore,
-                                         codexAuthURL: root.appendingPathComponent(".codex/auth.json"))
         let model = StatusModel(secretStore: nativeStore,
                                 configURL: root.appendingPathComponent("config.json"),
-                                providers: [:], nativeStore: nativeStore, writer: writer)
+                                providers: [:], nativeStore: nativeStore,
+                                locations: .sandbox(root))
 
         XCTAssertTrue(model.switchTo(codex))
         XCTAssertEqual(nativeStore.get(service: "Claude Code-credentials", account: NSUserName()), claudeNative)

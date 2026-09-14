@@ -10,15 +10,18 @@ import AccountTrayCore
 /// AppDelegate entry point through resize → close → reopen in-process, with no synthetic input.
 @MainActor
 final class StatsWindowTests: XCTestCase {
+    private var sandbox: TestSandbox!
+    override func setUp() { super.setUp(); sandbox = TestSandbox() }
+    override func tearDown() { sandbox = nil; super.tearDown() }
+
     private func launched() -> AppDelegate {
-        let delegate = AppDelegate()
+        // These tests are about the window, not the scanner or the accounts: the stats model has
+        // no roots and no cache file, so `swift test` never reads ~/.claude or rewrites the user's
+        // real cache, and the status model is sandboxed, because launching starts it — swapping
+        // either in after `applicationDidFinishLaunching` is too late.
+        let delegate = sandbox.appDelegate()
         delegate.applicationDidFinishLaunching(
             Notification(name: NSApplication.didFinishLaunchingNotification))
-        // These tests are about the window, not the scanner: point the model at no roots and
-        // no cache file so `swift test` never reads ~/.claude or rewrites the user's real cache.
-        delegate.statsModel = StatsModel(
-            roots: .init(claudeProjects: nil, codexSessions: nil, geminiTmp: nil),
-            cacheURL: nil, pricingURL: nil)
         return delegate
     }
 

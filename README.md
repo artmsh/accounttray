@@ -192,7 +192,7 @@ The Nix flake pins `packages.default` to the newest `v<VERSION>` release (`nix/p
 
 ```sh
 swift build           # build
-swift test            # unit tests (Core + app logic)
+swift test            # unit tests (Core + app logic); no network, vault, real credentials or $HOME writes
 ./packaging/bundle.sh # build + version-stamp + sign AccountTray.app (ad-hoc by default)
 ./packaging/notarize.sh # notarize + staple a Developer-ID-signed AccountTray.app (see docs/DISTRIBUTION.md)
 
