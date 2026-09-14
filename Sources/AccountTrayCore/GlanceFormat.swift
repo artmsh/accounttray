@@ -73,12 +73,21 @@ public enum GlanceFormat {
         public let segments: Segments
     }
 
-    /// The glance's window: the 5-hour window when there is one, else whatever the account reports
-    /// first — a Free ChatGPT plan's only window is monthly. Paced against *that* window's length.
-    public static func reading(windows: [Window], now: Date = Date()) -> Reading? {
-        guard let w = windows.first(where: { WindowPeriod(label: $0.label).length == .hours(5) })
-                ?? windows.first else { return nil }
-        let spent = min(max(w.usedPercent, 0), 100)
+    /// The glance speaks for the account's *binding window* — the one that decides whether the
+    /// account can serve — paced against that window's own length.
+    ///
+    /// - An exhausted window (≥ 100 %) wins. Of several, the one resetting last binds: the account
+    ///   stays blocked until it rolls over.
+    /// - `limitReached` (Codex's own verdict) fills the gauge even when no window reads 100 %.
+    /// - Otherwise the most-used window; a tie goes to the shorter window, the one that moves first.
+    /// - Model-scoped windows (Claude's "7d Sonnet", "7d Opus") only limit that model, so they are
+    ///   passed over unless the account reports nothing else.
+    ///
+    /// Always showing the 5-hour window drew an idle, green 5h bar for an account whose weekly
+    /// allowance was gone — an account that read as free and could not serve.
+    public static func reading(windows: [Window], limitReached: Bool = false, now: Date = Date()) -> Reading? {
+        guard let w = bindingWindow(in: windows) else { return nil }
+        let spent = limitReached ? 100 : min(max(w.usedPercent, 0), 100)
         let elapsed = elapsedFraction(resetsAt: w.resetsAt,
                                       windowSeconds: windowSeconds(forLabel: w.label), now: now)
         return Reading(window: w,
@@ -86,5 +95,24 @@ public enum GlanceFormat {
                        spentPercent: spent,
                        text: text(spentPercent: spent, elapsedFraction: elapsed),
                        segments: segments(spentPercent: spent, elapsedFraction: elapsed))
+    }
+
+    /// See `reading(windows:limitReached:now:)` for the rule.
+    public static func bindingWindow(in windows: [Window]) -> Window? {
+        let planWide = windows.filter { WindowPeriod(label: $0.label).scope == nil }
+        let candidates = planWide.isEmpty ? windows : planWide
+        let length = { (w: Window) in windowSeconds(forLabel: w.label) }
+        let exhausted = candidates.filter { $0.usedPercent >= 100 }
+        if !exhausted.isEmpty {
+            return exhausted.max { a, b in
+                let ra = a.resetsAt ?? .distantPast, rb = b.resetsAt ?? .distantPast
+                return ra != rb ? ra < rb : length(a) < length(b)
+            }
+        }
+        // `max(by:)` keeps the last of equal elements, so the comparator itself has to say that the
+        // longer of two equally used windows is the lesser one.
+        return candidates.max { a, b in
+            a.usedPercent != b.usedPercent ? a.usedPercent < b.usedPercent : length(a) > length(b)
+        }
     }
 }

@@ -200,11 +200,16 @@ public struct UsageReport: Sendable, Equatable {
     public var staticLimits: [StaticLimit]
     /// Sections this credential cannot read. See `UsageUnavailable`.
     public var unavailable: [UsageUnavailable]
+    /// The provider says the account is blocked right now, whatever its windows read — Codex's
+    /// `rate_limit.limit_reached` (or `allowed: false`). The menu-bar gauge draws it as exhausted.
+    public var limitReached: Bool
     public init(plan: String? = nil, windows: [Window] = [], buckets: [Bucket] = [],
                 extra: ExtraUsage? = nil, balance: [BalanceLine] = [], nextBilling: Date? = nil,
-                staticLimits: [StaticLimit] = [], unavailable: [UsageUnavailable] = []) {
+                staticLimits: [StaticLimit] = [], unavailable: [UsageUnavailable] = [],
+                limitReached: Bool = false) {
         self.plan = plan; self.windows = windows; self.buckets = buckets
         self.extra = extra; self.balance = balance; self.nextBilling = nextBilling
         self.staticLimits = staticLimits; self.unavailable = unavailable
+        self.limitReached = limitReached
     }
 }

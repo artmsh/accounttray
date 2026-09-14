@@ -222,7 +222,7 @@ Error>]`; a missing credential is a `CoordinatorError.noCredential` failure, not
 ### usage report
 
 `UsageReport`, the single contract every provider returns: `plan`, `windows`, `buckets`, `extra`,
-`balance`, `nextBilling`, `staticLimits`, `unavailable`. A provider fills only the fields its [quota
+`balance`, `nextBilling`, `staticLimits`, `unavailable`, `limitReached`. A provider fills only the fields its [quota
 model](#quota-model) has.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
 
@@ -525,16 +525,28 @@ and closing every window must never quit it. Its button is image-only.
 ### glance
 
 What one menu-bar row says about one provider: `Glance { provider, text, segments }`, built from
-that provider's active account's 5-hour window. The tray stacks glances for Claude and Codex in a
-fixed order; providers with no usable report are dropped.
+that provider's active account's [binding window](#binding-window); `text` names the window
+("1w 100%[-40]"). The tray stacks glances for Claude and Codex in a fixed order; providers with no
+usable report are dropped.
 [`StatusModel.Glance` / `glances`](../Sources/AccountTray/StatusModel.swift)
+
+### binding window
+
+The window that decides whether an account can serve right now, and so the one the
+[glance](#glance) draws. Any plan-wide window at ≥ 100 % wins (of several, the one resetting last);
+`UsageReport.limitReached` — Codex's `rate_limit.limit_reached` or `allowed: false` — fills the gauge
+whichever window it lands on; otherwise the most-used window, a tie going to the shorter one.
+Model-scoped windows ("7d Sonnet", "7d Opus") are passed over unless nothing else is reported: they
+limit one model, not the account. The pace mark uses the chosen window's length.
+[`GlanceFormat.reading` / `bindingWindow`](../Sources/AccountTrayCore/GlanceFormat.swift)
 
 ### glance text / pace bracket
 
 The reading `15%[+5]`: percent of quota *spent*, then `expected − spent` in percentage points, where
 "expected" is the elapsed share of the window. `[+5]` is five points of headroom against the clock,
 `[-12]` is burning ahead of it. Without a reset time there is no bracket. The bars replaced this
-text on screen, but it survives as the status button's tooltip and accessibility label.
+text on screen, but it survives as the status button's tooltip and accessibility label, prefixed with
+the [binding window](#binding-window)'s short label ("5h 15%[+5]").
 [`Sources/AccountTrayCore/GlanceFormat.swift`](../Sources/AccountTrayCore/GlanceFormat.swift),
 [`AppDelegate.updateButton`](../Sources/AccountTray/AppDelegate.swift)
 

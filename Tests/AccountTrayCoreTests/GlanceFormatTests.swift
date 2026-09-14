@@ -121,6 +121,84 @@ final class GlanceFormatTests: XCTestCase {
         XCTAssertEqual(r.text, "100%[-50]")
     }
 
+    // MARK: - Binding window
+
+    private func w(_ label: String, _ used: Double, resetIn: TimeInterval? = nil) -> Window {
+        Window(label: label, usedPercent: used, resetsAt: resetIn.map { now.addingTimeInterval($0) })
+    }
+
+    private func assertExhausted(_ r: GlanceFormat.Reading?, label: String,
+                                 file: StaticString = #filePath, line: UInt = #line) throws {
+        let r = try XCTUnwrap(r, file: file, line: line)
+        XCTAssertEqual(r.label, label, file: file, line: line)
+        XCTAssertEqual(r.spentPercent, 100, file: file, line: line)
+        XCTAssertEqual(r.segments.tail, 0, "an exhausted window leaves nothing unreached", file: file, line: line)
+        XCTAssertTrue(r.text.hasPrefix("100%"), file: file, line: line)
+    }
+
+    /// An idle 5h window beside an exhausted weekly one is an account that cannot serve; the gauge
+    /// used to draw the empty 5h bar and read as free.
+    func testClaudeExhaustedWeekBeatsIdleFiveHours() throws {
+        try assertExhausted(GlanceFormat.reading(
+            windows: [w("5h", 0, resetIn: 4 * 3600), w("7d", 100, resetIn: 2 * 86400),
+                      w("7d Sonnet", 3, resetIn: 2 * 86400)], now: now), label: "1w")
+    }
+
+    func testCodexExhaustedWeekBeatsFiveHours() throws {
+        try assertExhausted(GlanceFormat.reading(
+            windows: [w("5h", 10, resetIn: 3600), w("7d", 100, resetIn: 86400)], now: now), label: "1w")
+    }
+
+    func testFreePlanExhaustedMonthBeatsFiveHours() throws {
+        try assertExhausted(GlanceFormat.reading(
+            windows: [w("5h", 20, resetIn: 3600), w("30d", 100, resetIn: 20 * 86400)], now: now), label: "1m")
+    }
+
+    /// Model-scoped windows only limit that model; the account still serves the others.
+    func testExhaustedModelScopedWindowDoesNotBlock() throws {
+        let r = try XCTUnwrap(GlanceFormat.reading(
+            windows: [w("5h", 30, resetIn: 3600), w("7d", 10, resetIn: 86400),
+                      w("7d Opus", 100, resetIn: 86400)], now: now))
+        XCTAssertEqual(r.label, "5h")
+        XCTAssertEqual(r.spentPercent, 30)
+    }
+
+    func testNothingExhaustedShowsTheMostUsedWindow() throws {
+        let r = try XCTUnwrap(GlanceFormat.reading(
+            windows: [w("5h", 20, resetIn: 3600), w("7d", 45, resetIn: 3.5 * 86400)], now: now))
+        XCTAssertEqual(r.label, "1w")
+        XCTAssertEqual(r.spentPercent, 45)
+        // Paced against the week, not five hours: half the week is gone.
+        XCTAssertEqual(r.segments, GlanceFormat.segments(spentPercent: 45, elapsedFraction: 0.5))
+        XCTAssertEqual(r.text, "45%[+5]")
+    }
+
+    func testEqualUseTiesToTheShorterWindow() throws {
+        let r = try XCTUnwrap(GlanceFormat.reading(
+            windows: [w("7d", 40, resetIn: 86400), w("5h", 40, resetIn: 3600)], now: now))
+        XCTAssertEqual(r.label, "5h")
+    }
+
+    /// Codex says the account is blocked even though no window reads 100 % — believe it.
+    func testLimitReachedFillsTheGaugeOnTheMostUsedWindow() throws {
+        try assertExhausted(GlanceFormat.reading(
+            windows: [w("5h", 30, resetIn: 3600), w("7d", 60, resetIn: 86400)],
+            limitReached: true, now: now), label: "1w")
+    }
+
+    /// Two exhausted windows: the account is blocked until the later one resets, so that one binds.
+    func testOfTwoExhaustedWindowsTheLaterResetBinds() throws {
+        try assertExhausted(GlanceFormat.reading(
+            windows: [w("5h", 100, resetIn: 2 * 3600), w("7d", 100, resetIn: 3 * 86400)], now: now),
+            label: "1w")
+    }
+
+    func testOnlyModelScopedWindowsStillGiveAReading() throws {
+        let r = try XCTUnwrap(GlanceFormat.reading(windows: [w("7d Opus", 70, resetIn: 86400)], now: now))
+        XCTAssertEqual(r.label, "1w")
+        XCTAssertEqual(r.spentPercent, 70)
+    }
+
     func testNoWindowsNoReading() {
         XCTAssertNil(GlanceFormat.reading(windows: [], now: now))
     }

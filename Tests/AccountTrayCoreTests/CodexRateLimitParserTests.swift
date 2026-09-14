@@ -27,6 +27,28 @@ import Foundation
     #expect(seven.usedPercent == 84)
 }
 
+@Test func liveUsageCarriesLimitReached() throws {
+    #expect(try !CodexRateLimitParser.snapshot(fromUsage: Data(Fixtures.codexUsageResponse.utf8)).limitReached)
+    let reached = #"""
+    {"rate_limit":{"allowed":false,"limit_reached":true,
+     "primary_window":{"used_percent":40,"limit_window_seconds":18000,"reset_at":1781437426}}}
+    """#
+    let s = try CodexRateLimitParser.snapshot(fromUsage: Data(reached.utf8))
+    #expect(s.limitReached)
+    #expect(s.windows.count == 1)
+    // `allowed: false` alone says the same thing.
+    let disallowed = #"{"rate_limit":{"allowed":false,"primary_window":{"used_percent":40}}}"#
+    #expect(try CodexRateLimitParser.snapshot(fromUsage: Data(disallowed.utf8)).limitReached)
+}
+
+@Test func logSnapshotCarriesLimitReached() throws {
+    #expect(try !CodexRateLimitParser.snapshot(fromLog: Data(Fixtures.codexRateLimits.utf8)).limitReached)
+    // The current shape has no such field: absent is not reached.
+    #expect(try !CodexRateLimitParser.snapshot(fromLog: Data(Fixtures.codexRateLimitsCurrent.utf8)).limitReached)
+    let reached = #"{"allowed":true,"limit_reached":true,"primary":{"used_percent":88,"window_minutes":300}}"#
+    #expect(try CodexRateLimitParser.snapshot(fromLog: Data(reached.utf8)).limitReached)
+}
+
 @Test func liveUsageResponseMissingRateLimitYieldsNoWindows() throws {
     let windows = try CodexRateLimitParser.parseUsageResponse(Data(#"{"plan_type":"free"}"#.utf8))
     #expect(windows.isEmpty)

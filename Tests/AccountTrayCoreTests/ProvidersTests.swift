@@ -70,6 +70,20 @@ import Foundation
     #expect(report.windows.first { $0.label == "7d" }?.usedPercent == 84)
 }
 
+@Test func codexProviderReportsLimitReached() async throws {
+    let http = StubHTTPClient()
+    http.responses["https://chatgpt.com/backend-api/wham/usage"] = .init(status: 200, body: Data(#"""
+    {"plan_type":"plus","rate_limit":{"allowed":false,"limit_reached":true,
+     "primary_window":{"used_percent":12,"limit_window_seconds":18000,"reset_at":1781437426},
+     "secondary_window":{"used_percent":97,"limit_window_seconds":604800,"reset_at":1781889292}}}
+    """#.utf8))
+    let p = CodexProvider(usageStore: CodexUsageStore(dbPath: "/nonexistent/logs_2.sqlite"), http: http)
+    let cred = Credential.codex(CodexCred(accessToken: "t", accountId: "acct-1", idToken: "", refreshToken: "r", lastRefresh: ""))
+    let report = try await p.fetchUsage(cred, account: Account(provider: .codex, email: "a@x"))
+    #expect(report.limitReached)
+    #expect(report.windows.count == 2)
+}
+
 private let geminiCred = Credential.gemini(GeminiCred(
     accessToken: "t", refreshToken: "r", idToken: "i", expiryDate: 0, scope: "", tokenType: "Bearer"))
 

@@ -14,20 +14,20 @@ public struct CodexProvider: Provider {
     public func fetchUsage(_ cred: Credential, account _: Account) async throws -> UsageReport {
         guard case let .codex(c) = cred else { return UsageReport() }
         let plan = (JWT.openAIAuth(c.idToken)?["chatgpt_plan_type"] as? String)?.capitalized
-        var windows = (try? usageStore.latestWindows()) ?? []
+        var snapshot = (try? usageStore.latestSnapshot()) ?? .init()
         // SQLite log scrape finds nothing on current CLI versions (its logging format has moved
         // on) — fall back to the live status endpoint the CLI's own TUI reads. Best-effort: a
         // failure here must not fail the whole report (plan/identity still resolved above).
-        if windows.isEmpty {
-            windows = (try? await fetchLiveWindows(accessToken: c.accessToken, accountId: c.accountId)) ?? []
+        if snapshot.windows.isEmpty {
+            snapshot = (try? await fetchLiveSnapshot(accessToken: c.accessToken, accountId: c.accountId)) ?? .init()
         }
-        return UsageReport(plan: plan, windows: windows)
+        return UsageReport(plan: plan, windows: snapshot.windows, limitReached: snapshot.limitReached)
     }
 
-    private func fetchLiveWindows(accessToken: String, accountId: String) async throws -> [Window] {
+    private func fetchLiveSnapshot(accessToken: String, accountId: String) async throws -> CodexRateLimitParser.Snapshot {
         let (data, status) = try await http.send(OAuthBuilders.codexUsage(accessToken: accessToken, accountId: accountId))
-        guard status == 200 else { return [] }
-        return try CodexRateLimitParser.parseUsageResponse(data)
+        guard status == 200 else { return .init() }
+        return try CodexRateLimitParser.snapshot(fromUsage: data)
     }
 
     public func currentActiveEmail() -> String? {

@@ -19,24 +19,49 @@ public enum CodexRateLimitParser {
         return Data(after[open..<e].utf8)
     }
 
-    public static func parse(_ data: Data) throws -> [Window] {
-        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
-        return [("primary", "5h"), ("secondary", "7d")].compactMap { key, defaultLabel in
+    /// Everything one rate-limit reading says, not just its windows.
+    public struct Snapshot: Sendable, Equatable {
+        public var windows: [Window]
+        /// `limit_reached: true` or `allowed: false` — blocked now, whatever the windows read.
+        public var limitReached: Bool
+        public init(windows: [Window] = [], limitReached: Bool = false) {
+            self.windows = windows; self.limitReached = limitReached
+        }
+    }
+
+    public static func parse(_ data: Data) throws -> [Window] { try snapshot(fromLog: data).windows }
+
+    /// The `rate_limits` object from the CLI's log: `primary` / `secondary` windows beside
+    /// `allowed` / `limit_reached` (older rows; the current shape carries neither).
+    public static func snapshot(fromLog data: Data) throws -> Snapshot {
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return Snapshot() }
+        let windows = [("primary", "5h"), ("secondary", "7d")].compactMap { key, defaultLabel in
             (obj[key] as? [String: Any]).flatMap { window(from: $0, defaultLabel: defaultLabel) }
         }
+        return Snapshot(windows: windows, limitReached: limitReached(obj))
+    }
+
+    public static func parseUsageResponse(_ data: Data) throws -> [Window] {
+        try snapshot(fromUsage: data).windows
     }
 
     /// `GET /wham/usage` response body (live fallback when the SQLite log scrape above finds
     /// nothing — the CLI's own logging format has drifted before). Shape per
-    /// `codex-backend-openapi-models`: `rate_limit.{primary,secondary}_window.{used_percent,
-    /// reset_after_seconds,reset_at}` (snake_case on the wire, unlike the log-scrape's `primary`/
-    /// `secondary` keys).
-    public static func parseUsageResponse(_ data: Data) throws -> [Window] {
+    /// `codex-backend-openapi-models`: `rate_limit.{allowed,limit_reached,{primary,secondary}_window
+    /// .{used_percent,limit_window_seconds,reset_after_seconds,reset_at}}` (snake_case on the wire,
+    /// unlike the log-scrape's `primary`/`secondary` keys).
+    public static func snapshot(fromUsage data: Data) throws -> Snapshot {
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let rateLimit = obj["rate_limit"] as? [String: Any] else { return [] }
-        return [("primary_window", "5h"), ("secondary_window", "7d")].compactMap { key, defaultLabel in
+              let rateLimit = obj["rate_limit"] as? [String: Any] else { return Snapshot() }
+        let windows = [("primary_window", "5h"), ("secondary_window", "7d")].compactMap { key, defaultLabel in
             (rateLimit[key] as? [String: Any]).flatMap { window(from: $0, defaultLabel: defaultLabel) }
         }
+        return Snapshot(windows: windows, limitReached: limitReached(rateLimit))
+    }
+
+    /// Absent is not reached: only an explicit `limit_reached: true` or `allowed: false` counts.
+    private static func limitReached(_ obj: [String: Any]) -> Bool {
+        (obj["limit_reached"] as? Bool) == true || (obj["allowed"] as? Bool) == false
     }
 
     /// One window object, from either path. The reset instant is an epoch under `resets_at`

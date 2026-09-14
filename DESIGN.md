@@ -627,9 +627,16 @@ has two independent width drivers, the same class of fight documented for the po
   `NSImage(size:flipped:)` handler. That handler re-runs per backing scale and per appearance, so
   the gauge follows a light/dark switch with no observer and stays crisp on Retina; `lockFocus`
   would bake one rasterization at one appearance.
+- **Which window** each bar speaks for is the account's *binding window*
+  (`GlanceFormat.reading`): any plan-wide window at 100 % — or Codex's `limit_reached` — draws a
+  full bar (of several exhausted ones, the one resetting last); otherwise the most-used of 5h / 7d /
+  30d, a tie going to the shorter. Claude's model-scoped "7d Sonnet" / "7d Opus" never drive it.
+  The pace mark is placed against that window's own length. A fixed 5h bar drew an idle green gauge
+  for an account whose week was gone — the one reading a quota gauge must never give.
 - **The numbers survive** as the button's `toolTip` and accessibility label — one reading per row,
-  named ("Claude Code 11%[+22] · Codex 4%[+30]"), because two anonymous bars leave the tooltip not
-  saying which is which and VoiceOver not saying it at all.
+  named by provider *and* window ("Claude Code 5h 11%[+22] · Codex 1w 100%[-40]"), because two
+  anonymous bars leave the tooltip not saying which is which and VoiceOver not saying it at all, and
+  a bar that can speak for 5h, 1w or 1m has to say which.
 - **No data yet** falls back to the monochrome template gauge glyph, as before.
 
 ### Popover meters
