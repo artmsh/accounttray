@@ -633,6 +633,10 @@ has two independent width drivers, the same class of fight documented for the po
   30d, a tie going to the shorter. Claude's model-scoped "7d Sonnet" / "7d Opus" never drive it.
   The pace mark is placed against that window's own length. A fixed 5h bar drew an idle green gauge
   for an account whose week was gone — the one reading a quota gauge must never give.
+  `limit_reached` is the one place the gauge and the popover meters knowingly differ: the gauge
+  answers "can this account serve?" and takes the provider's verdict, so it draws full; the meters
+  answer "how much of each window is used?" and keep the reported percentages. Faking 100 % into a
+  meter would misstate a number the provider did report.
 - **The numbers survive** as the button's `toolTip` and accessibility label — one reading per row,
   named by provider *and* window ("Claude Code 5h 11%[+22] · Codex 1w 100%[-40]"), because two
   anonymous bars leave the tooltip not saying which is which and VoiceOver not saying it at all, and

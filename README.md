@@ -6,7 +6,7 @@
 [![Swift](https://img.shields.io/badge/Swift-6-orange?logo=swift)](https://swift.org)
 
 A native macOS menu-bar "quota cockpit" for people juggling multiple AI-coding accounts.
-Track plan, quota windows (5h / 1w) + reset timings, extra usage / spend / balance, and the active
+Track plan, quota windows (5h / daily / weekly / monthly) + reset timings, extra usage / spend / balance, and the active
 account across **Claude Code**, **Codex**, **Gemini CLI**, **DeepSeek**, and the API-key accounts —
 **Anthropic API**, **OpenAI API**, **OpenRouter** and **Vercel AI Gateway** — and hot-swap the
 active Claude / Codex account when one taps out.

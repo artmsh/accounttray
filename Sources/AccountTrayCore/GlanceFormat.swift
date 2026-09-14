@@ -109,8 +109,9 @@ public enum GlanceFormat {
                 return ra != rb ? ra < rb : length(a) < length(b)
             }
         }
-        // `max(by:)` keeps the last of equal elements, so the comparator itself has to say that the
-        // longer of two equally used windows is the lesser one.
+        // Tie → shorter is said by the comparator itself (the longer of two equally used windows is
+        // the lesser one) rather than left to `max(by:)`'s keep-the-first, which would make the
+        // answer depend on the order the provider happened to list its windows in.
         return candidates.max { a, b in
             a.usedPercent != b.usedPercent ? a.usedPercent < b.usedPercent : length(a) > length(b)
         }

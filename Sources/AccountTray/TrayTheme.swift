@@ -99,7 +99,9 @@ enum Tray {
     }
 
     private static let monthDayFmt: DateFormatter = {
-        let f = DateFormatter(); f.dateFormat = "MMM d"; return f
+        // Pinned like `moneyFmt`: the expiry sits in a monospaced run, and "Oct 3" should not turn
+        // into another language's month symbol depending on the machine.
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "MMM d"; return f
     }()
     /// "Oct 3" — a date further out than a weekday helps with, such as a banked reset's expiry.
     static func monthDay(_ date: Date) -> String { monthDayFmt.string(from: date) }
