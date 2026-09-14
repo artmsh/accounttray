@@ -283,10 +283,8 @@ actor RefreshLedger {
         do {
             return try await task.value
         } catch {
-            let rejected: Bool
-            if case ClaudeProvider.ProviderError.refreshRejected? = error as? ClaudeProvider.ProviderError {
-                rejected = true
-            } else { rejected = false }
+            var rejected = false
+            if let e = error as? ClaudeProvider.ProviderError, case .refreshRejected = e { rejected = true }
             if !rejected, exchanges[refreshToken] == task { exchanges[refreshToken] = nil }
             throw error
         }

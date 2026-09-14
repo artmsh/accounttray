@@ -213,9 +213,10 @@ fix, `.http(_)` is not.
 
 ### provider registry
 
-`ProviderRegistry.all()`, the one `[ProviderID: any Provider]` the app runs on. It lives in Core
-rather than in `StatusModel` so the "every provider id has a provider" invariant can be tested
-without building a `StatusModel` (which reaches for the real keychain). A missing entry would
+`ProviderRegistry.all(poolStore:nativeStore:http:locations:)`, the one `[ProviderID: any Provider]`
+the app runs on. It takes the pool store explicitly — `StatusModel` passes the one it reads, so a
+rotated pair lands where the app looks (#13). It lives in Core rather than in `StatusModel` so the
+"every provider id has a provider" invariant can be tested without building a `StatusModel`. A missing entry would
 otherwise surface as a `noCredential` failure — the error row the API-key work exists to avoid.
 [`Sources/AccountTrayCore/Provider.swift`](../Sources/AccountTrayCore/Provider.swift)
 
