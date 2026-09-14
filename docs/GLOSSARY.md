@@ -385,7 +385,16 @@ Copying a pooled credential *into* the native location so that CLI starts using 
 read-merge-write of the keychain item; Codex is an atomic overwrite of `~/.codex/auth.json` (mode
 0600, `OPENAI_API_KEY` explicitly null, `last_refresh` carried verbatim). Because it swaps live
 credentials, the popover asks for confirmation first ("Use" → confirm → toast).
-[`Sources/AccountTrayCore/ActiveAccountWriter.swift`](../Sources/AccountTrayCore/ActiveAccountWriter.swift),
+
+Before overwriting, the departing native copy is **adopted** into the pool: it is the copy the CLI
+kept refreshing, and switching back later would otherwise install a refresh token the provider has
+already spent. Codex's `auth.json` is attributed by [account id](#codex-account-id) (plus the id
+token's email when several pooled accounts share the id); Claude Code's item by an equal refresh
+token, else by `/api/oauth/profile` on its own access token. A copy that cannot be attributed is
+not adopted anywhere, and an adoption the pool store refuses fails the switch before anything
+native is overwritten.
+[`Sources/AccountTrayCore/AccountSwitcher.swift`](../Sources/AccountTrayCore/AccountSwitcher.swift),
+[`ActiveAccountWriter.swift`](../Sources/AccountTrayCore/ActiveAccountWriter.swift),
 [`StatusModel.requestSwitch` / `confirmSwitch`](../Sources/AccountTray/StatusModel.swift)
 
 ### Claude merge

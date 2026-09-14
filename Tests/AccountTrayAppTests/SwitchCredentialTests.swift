@@ -56,7 +56,8 @@ final class SwitchCredentialTests: XCTestCase {
 
         let model = sandbox.model(providers: [.claude: claudeProvider()])
         model.config.accounts = [claude, codex]
-        XCTAssertTrue(model.switchTo(codex))
+        let switched = await model.switchTo(codex)
+        XCTAssertTrue(switched)
         await model.refresh()
 
         let native = try nativeClaude()
@@ -68,6 +69,29 @@ final class SwitchCredentialTests: XCTestCase {
         if case .failure(let error)? = model.reports[claude] {
             XCTFail("Claude row failed: \(error)")
         }
+    }
+
+    /// Codex rotates the refresh token in its own auth.json and rejects a spent one. "Use" another
+    /// account and back again must install the token Codex rotated, not the one the pool was given
+    /// at login.
+    func testSwitchingBackToACodexAccountInstallsTheTokenCodexRotated() async throws {
+        let other = Account(provider: .codex, email: "cx2@example.com")
+        func cred(_ acc: String, _ rt: String) -> CodexCred {
+            CodexCred(accessToken: "at-\(rt)", accountId: acc, idToken: "id", refreshToken: rt,
+                      lastRefresh: "2026-09-14T00:00:00Z")
+        }
+        try sandbox.pool.save(.codex(cred("acc-1", "rt-1")), for: codex)
+        try sandbox.pool.save(.codex(cred("acc-2", "rt-2")), for: other)
+        let authURL = sandbox.locations.codexAuthURL
+        try AtomicFile.write(CodexAuthFile.serialize(cred("acc-1", "rt-1-rotated-by-codex")), to: authURL)
+
+        let model = sandbox.model()
+        model.config.accounts = [codex, other]
+        let away = await model.switchTo(other)
+        let back = await model.switchTo(codex)
+
+        XCTAssertTrue(away && back)
+        XCTAssertEqual(try CodexAuthFile.parse(Data(contentsOf: authURL)).refreshToken, "rt-1-rotated-by-codex")
     }
 
     /// The model's own registry — what production builds — refreshes into the pool store the

@@ -32,7 +32,7 @@ final class StatusModel: ObservableObject {
     /// instead of the user's own Keychain/vault and `~/.config/account-tray/config.json`.
     private let pool: KeychainPool
     private let configURL: URL
-    private let writer: ActiveAccountWriter
+    private let switcher: AccountSwitcher
     private let alertCoordinator: AlertCoordinator
     private var timer: Timer?
 
@@ -63,7 +63,7 @@ final class StatusModel: ObservableObject {
         self.configURL = configURL
         self.providers = providers ?? ProviderRegistry.all(poolStore: secretStore, nativeStore: nativeStore,
                                                            http: http, locations: locations)
-        self.writer = ActiveAccountWriter(secretStore: nativeStore, locations: locations)
+        self.switcher = AccountSwitcher(pool: pool, nativeStore: nativeStore, locations: locations, http: http)
         self.detector = ActiveDetector(pool: pool, nativeStore: nativeStore, http: http, locations: locations)
         self.alertCoordinator = AlertCoordinator(store: AlertStateStore(url: alertStateURL),
                                                  delivery: SystemNotificationDelivery.shared)
@@ -181,24 +181,17 @@ final class StatusModel: ObservableObject {
 
     /// - Returns: whether the account was actually made active. Callers toast on the result;
     ///   a missing credential or an unsupported provider is a failure, not a silent no-op.
+    ///
+    /// Async because the departing Claude Code credential may need a `/profile` call to be
+    /// attributed before it is adopted into the pool — see `AccountSwitcher`.
     @discardableResult
-    func switchTo(_ a: Account) -> Bool {
-        guard let cred = pool.load(for: a) else {
-            NSLog("switch failed: no stored credential for \(a.email)")
-            return false
-        }
+    func switchTo(_ a: Account) async -> Bool {
         do {
-            switch cred {
-            case .claude(let c): try writer.activateClaude(c, email: a.email)
-            case .codex(let c):  try writer.activateCodex(c)
-            default:
-                NSLog("switch failed: \(a.provider.rawValue) cannot be activated")
-                return false
-            }
+            try await switcher.activate(a, candidates: config.accounts)
             Task { await refresh() }
             return true
         } catch {
-            NSLog("switch failed: \(error)")
+            NSLog("switch to %@ failed: %@", a.poolKey, String(describing: error))
             return false
         }
     }
@@ -218,12 +211,13 @@ final class StatusModel: ObservableObject {
     func cancelSwitch() { confirmTarget = nil }
     func confirmSwitch() {
         guard let t = confirmTarget else { return }
-        let ok = switchTo(t)
         confirmTarget = nil
-        if ok {
-            flash("Switched \(ProviderInfo.of(t.provider).name) → \(t.email)", icon: "checkmark", color: .green)
-        } else {
-            flash("Could not switch to \(t.email)", icon: "xmark", color: .red)
+        Task {
+            if await switchTo(t) {
+                flash("Switched \(ProviderInfo.of(t.provider).name) → \(t.email)", icon: "checkmark", color: .green)
+            } else {
+                flash("Could not switch to \(t.email)", icon: "xmark", color: .red)
+            }
         }
     }
 

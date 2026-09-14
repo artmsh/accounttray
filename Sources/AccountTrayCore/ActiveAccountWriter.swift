@@ -1,6 +1,6 @@
 import Foundation
 
-public struct ActiveAccountWriter {
+public struct ActiveAccountWriter: Sendable {
     let secretStore: SecretStore
     let claudeService: String
     let claudeAccount: String
