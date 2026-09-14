@@ -34,7 +34,8 @@ struct AddAccountFlow: View {
             switch step {
             case .pick:
                 AddAccountPanel(onBack: { model.windowMode = .settings },
-                                onContinue: handleContinue)
+                                onContinue: handleContinue,
+                                existingAccounts: model.config.accounts)
             case .apiKey:
                 apiKeyPanel
             case .claudePaste:

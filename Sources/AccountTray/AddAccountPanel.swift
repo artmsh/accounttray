@@ -10,6 +10,10 @@ import AccountTrayCore
 struct AddAccountPanel: View {
     var onBack: () -> Void = {}
     var onContinue: (ProviderID, String) -> Void = { _, _ in }
+    /// The accounts already configured, whose addresses the email field offers as suggestions.
+    /// Accounts rather than a ready-made `[String]`: which addresses to hide depends on the provider
+    /// picked, and that selection is this panel's own state.
+    var existingAccounts: [Account] = []
 
     @State private var provider: ProviderID = .claude
     @State private var email: String = ""
@@ -62,11 +66,7 @@ struct AddAccountPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 SecLabel("EMAIL")
                 HStack(spacing: 8) {
-                    TextField(usesBrowser ? "you@example.com" : "label (e.g. work)", text: $email)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12.5, design: .monospaced))
-                        .foregroundStyle(t.text)
-                        .accessibilityIdentifier("emailField")
+                    emailField(usesBrowser ? "you@example.com" : "label (e.g. work)", t: t)
                 }
                 .padding(.horizontal, 11)
                 .padding(.vertical, 9)
@@ -102,6 +102,55 @@ struct AddAccountPanel: View {
             .padding(.bottom, 15)
         }
         .frame(width: Tray.popWidth)
+    }
+
+    /// The email field, with the addresses of existing accounts offered as completions on macOS 15+.
+    /// `textInputSuggestions` does not exist earlier, and the package still targets macOS 13, so
+    /// below 15 it is the plain field it always was.
+    @ViewBuilder
+    private func emailField(_ placeholder: String, t: Tokens) -> some View {
+        let field = TextField(placeholder, text: $email)
+            .textFieldStyle(.plain)
+            .font(.system(size: 12.5, design: .monospaced))
+            .foregroundStyle(t.text)
+            .accessibilityIdentifier("emailField")
+        if #available(macOS 15, *) {
+            let suggestions = Self.emailSuggestions(existing: existingAccounts, provider: provider, typed: email)
+            field.textInputSuggestions {
+                ForEach(suggestions, id: \.self) { address in
+                    Text(address).textInputCompletion(address)
+                }
+            }
+        } else {
+            field
+        }
+    }
+
+    /// Addresses to offer for `provider`, given what has been `typed` so far.
+    ///
+    /// - Distinct, case-insensitively; the first spelling in the config wins and config order is kept.
+    /// - Prefix-filtered, case-insensitively. Nothing typed offers them all; an exact match is
+    ///   dropped, as there is nothing left to complete.
+    /// - Addresses `provider` already has are hidden: `StatusModel.addAccount` upserts by pool key,
+    ///   so picking one would re-authenticate that account rather than add another.
+    /// - Only values containing "@". An API-key account's "email" is a free-form label ("work"),
+    ///   which is no address to sign in with, and an API-key provider is offered addresses only.
+    static func emailSuggestions(existing: [Account], provider: ProviderID, typed: String) -> [String] {
+        func normalized(_ s: String) -> String {
+            s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        }
+        let taken = Set(existing.filter { $0.provider == provider }.map { normalized($0.email) })
+        let prefix = normalized(typed)
+        var seen: Set<String> = []
+        var out: [String] = []
+        for account in existing {
+            let address = account.email.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = address.lowercased()
+            guard address.contains("@"), !taken.contains(key), key.hasPrefix(prefix), key != prefix,
+                  seen.insert(key).inserted else { continue }
+            out.append(address)
+        }
+        return out
     }
 
     @ViewBuilder

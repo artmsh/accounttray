@@ -36,7 +36,8 @@ without a token yet read as "unavailable":
 - **Confirmed switching** — flip the active Claude / Codex account; a confirm step guards the
   live-credential swap, then a toast confirms.
 - **In-app OAuth** — add an account → browser hand-off → token captured into the macOS Keychain
-  (Claude manual-code, Codex / Antigravity loopback).
+  (Claude manual-code, Codex / Antigravity loopback). On macOS 15+ the email field suggests the
+  addresses your other accounts already use, minus the ones the chosen provider already has.
 - **API keys** — paste a key for DeepSeek, the Anthropic or OpenAI platform API, OpenRouter or
   Vercel AI Gateway; every one but DeepSeek is verified against the provider before it is stored,
   so a typo fails in the panel instead of becoming an account that never reports.

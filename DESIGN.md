@@ -694,6 +694,15 @@ in the row: nothing is broken, nothing will change until the user swaps the key,
 mistaken for the amber `.failed` row ("unavailable — re-login"), which asks for action of a kind this
 one does not.
 
+### Add-account email suggestions
+
+The email field offers the addresses existing accounts already use, through the system completion
+menu (`textInputSuggestions`, macOS 15+), not a custom-drawn dropdown: the panel sits in a fixed-size
+Settings window, and a list of our own would either be clipped by it or need to resize it — the
+resize path is where the `NSHostingController` crashes live. Rows are the bare address, in the
+system menu's own style. An address the chosen provider already has is left out rather than shown disabled:
+picking it would re-authenticate that account, not add one. Below macOS 15 the field is unchanged.
+
 ### Reviewing it
 
 `METER_OUT=<dir> swift test --filter MeterBarTests` writes both the meter sheet and the detail
