@@ -87,7 +87,7 @@ public struct AccountSwitcher: Sendable {
             owner = same
         } else if let exp = live.expiresAt, exp - Int64(Date().timeIntervalSince1970 * 1000) > 60_000,
                   let email = await profileEmail(accessToken: live.accessToken) {
-            owner = pooled.first { $0.0.email == email }
+            owner = pooled.first { ClaudeProvider.sameEmail(email, $0.0.email) }
         } else {
             if live.refreshToken != nil {
                 NSLog("switch: Claude Code's credential is expired and matches no pooled refresh token; not adopting it")

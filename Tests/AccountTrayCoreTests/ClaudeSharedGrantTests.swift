@@ -236,3 +236,23 @@ private final class FlakyStore: SecretStore, @unchecked Sendable {
     #expect(rig.server.reuses.isEmpty)
     #expect(rig.server.isLive(refreshToken: rig.pooled()?.refreshToken))
 }
+
+/// The pool key is the email as the user typed it; /profile answers in the provider's casing. A
+/// case-sensitive match would call Claude Code's rotated grant "another account" and exchange the
+/// pool's spent refresh token — a reuse that revokes Claude Code's login.
+@Test func profileEmailMatchesThePooledAccountIgnoringCase() async throws {
+    let rig = Rig(); defer { rig.cleanUp() }
+    let typed = Account(provider: .claude, email: "Cl@Example.com")
+    let login = rig.server.login(email: "cl@example.com")
+    var stale = login; stale.expiresAt = Rig.expired
+    try rig.pool.save(.claude(stale), for: typed)
+    let rotated = try #require(rig.server.rotateOutOfBand(login))
+    try rig.installInClaudeCode(rotated)
+
+    _ = try await rig.provider.fetchUsage(.claude(stale), account: typed)
+
+    #expect(rig.server.reuses.isEmpty, "a casing difference must not read as a different account")
+    if case .claude(let c)? = rig.pool.load(for: typed) { #expect(c.refreshToken == rotated.refreshToken) }
+    else { Issue.record("pool lost the credential") }
+    #expect(rig.server.isLive(refreshToken: rig.claudeCode()?.refreshToken))
+}

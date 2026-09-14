@@ -95,7 +95,7 @@ public struct ClaudeProvider: Provider {
                     // Identity came from the markers alone; confirm it with the pair just minted
                     // before it goes into this account's pool slot.
                     switch await profileEmail(accessToken: rotated.accessToken) {
-                    case .email(let e) where e == account.email:
+                    case .email(let e) where Self.sameEmail(e, account.email):
                         break
                     case .email:
                         // Claude Code's grant belongs to someone else. It has its fresh pair back;
@@ -199,12 +199,12 @@ public struct ClaudeProvider: Provider {
             cli: ClaudeActiveMarker.readCLIMarker(at: locations.claudeConfigURL),
             ours: ClaudeActiveMarker.readSwitchRecord(at: locations.claudeSwitchRecordURL))
         guard Self.isFresh(native, nowMs: nowMs) else {
-            return markers == account.email ? .presumed : .notThisAccount
+            return Self.sameEmail(markers, account.email) ? .presumed : .notThisAccount
         }
         switch await profileEmail(accessToken: native.accessToken) {
-        case .email(let e): return e == account.email ? .verified : .notThisAccount
+        case .email(let e): return Self.sameEmail(e, account.email) ? .verified : .notThisAccount
         case .rejected:     return .notThisAccount   // a dead grant is nothing to protect
-        case .unknown:      return markers == account.email ? .undetermined : .notThisAccount
+        case .unknown:      return Self.sameEmail(markers, account.email) ? .undetermined : .notThisAccount
         }
     }
 
@@ -253,6 +253,11 @@ public struct ClaudeProvider: Provider {
         if c.subscriptionType == nil { c.subscriptionType = pooled.subscriptionType }
         if c.rateLimitTier == nil { c.rateLimitTier = pooled.rateLimitTier }
         return c
+    }
+
+    /// The pool key keeps the email as typed; /profile and the markers use the provider's casing.
+    static func sameEmail(_ a: String?, _ b: String) -> Bool {
+        a.map { $0.caseInsensitiveCompare(b) == .orderedSame } ?? false
     }
 
     private static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
