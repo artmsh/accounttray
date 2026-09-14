@@ -184,18 +184,21 @@ no plan-window analogue, and a per-minute token bucket is not one.
 
 A persisted `rate_limits` object the Codex CLI writes into `~/.codex/logs_2.sqlite`. AccountTray
 reads the newest such row read-only + `immutable=1` so it never locks the running CLI's DB, and
-costs no quota. See also
-[live usage fallback](#live-usage-fallback). (Nothing to do with the
-[snapshot release](#snapshot-release), which is a build channel.)
+costs no quota. It is now the *fallback* behind the [live usage reading](#live-usage-reading): it
+belongs to whichever account the CLI last ran as, and recent CLI versions stopped logging it. Parsed
+into `CodexRateLimitParser.Snapshot { windows, limitReached, resetCredits }`, like the live body.
+(Nothing to do with the [snapshot release](#snapshot-release), which is a build channel.)
 [`Sources/AccountTrayCore/CodexUsageStore.swift`](../Sources/AccountTrayCore/CodexUsageStore.swift),
 [`parsers/CodexRateLimitParser.swift`](../Sources/AccountTrayCore/parsers/CodexRateLimitParser.swift)
 
-### live usage fallback
+### live usage reading
 
-When the SQLite scrape yields nothing (recent CLI versions stopped logging `rate_limits`), Codex
-usage is fetched from the `/wham/usage` status endpoint the CLI's own TUI reads — a `GET`, not a
-completion, so still no quota burn. Its wire shape is `rate_limit.{primary,secondary}_window`,
-unlike the log's `primary` / `secondary`.
+Codex usage is read first from the `/wham/usage` status endpoint the CLI's own TUI reads — a `GET`,
+not a completion, so no quota burn — with the SQLite [snapshot](#snapshot-codex) as the fallback when
+it answers non-200 or reports no windows. Live comes first because it is this credential's own
+reading and the only source of [reset credits](#reset-credits-banked-resets). Its wire shape is
+`rate_limit.{allowed,limit_reached,primary_window,secondary_window}` plus a top-level
+`rate_limit_reset_credits`, unlike the log's `primary` / `secondary`.
 [`providers/CodexProvider.swift`](../Sources/AccountTrayCore/providers/CodexProvider.swift),
 [`oauth/OAuthBuilders.swift`](../Sources/AccountTrayCore/oauth/OAuthBuilders.swift)
 
@@ -233,7 +236,7 @@ Error>]`; a missing credential is a `CoordinatorError.noCredential` failure, not
 ### usage report
 
 `UsageReport`, the single contract every provider returns: `plan`, `windows`, `buckets`, `extra`,
-`balance`, `nextBilling`, `staticLimits`, `unavailable`. A provider fills only the fields its [quota
+`balance`, `nextBilling`, `staticLimits`, `unavailable`, `limitReached`, `resetCredits`. A provider fills only the fields its [quota
 model](#quota-model) has.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
 
@@ -242,7 +245,9 @@ model](#quota-model) has.
 `Window { label, usedPercent, resetsAt }`: one rolling quota period. Claude's keys are `five_hour` →
 `"5h"`, `seven_day` → `"7d"`, plus `seven_day_sonnet` / `seven_day_opus`; unknown or codename keys
 are ignored. Codex derives `"5h"`, `"7d"` (weekly), or `"30d"` (monthly, for Free ChatGPT plans) from
-the window duration or reset interval.
+the window *length* (`limit_window_seconds` / `window_minutes`); with no length on the wire the slot
+keeps its default label (`primary` → 5h, `secondary` → 7d). `reset_after_seconds` is never used for
+the label — it is time remaining, and a monthly window with ten days left would read as weekly.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
 [`parsers/ClaudeUsageParser.swift`](../Sources/AccountTrayCore/parsers/ClaudeUsageParser.swift),
 [`parsers/CodexRateLimitParser.swift`](../Sources/AccountTrayCore/parsers/CodexRateLimitParser.swift)
@@ -256,17 +261,43 @@ Claude's own name for the percentage of a window consumed; it is read straight i
 ### 5h / 7d / 30d (1w / 1m)
 
 The windows windowed providers report. `"5h"`, `"7d"`, and `"30d"` are the labels the parsers
-produce; the popover's compact row prints the weekly one as **"1w"** and monthly as **"1m"** (UI-only), and both the row
-view-model and the menu-bar glance select windows by fuzzy label match (`"5"`/`"hour"`,
-`"week"`/`"7"`/`"1w"`, and `"month"`/`"30"`/`"1m"`), so a renamed provider label still lands in the right slot.
+produce; the popover's compact row prints the weekly one as **"1w"** and monthly as **"1m"** (UI-only).
+Every reader of a label goes through one [window period](#window-period), so the row view-model, the
+pace length and the menu-bar glance cannot disagree about what a label means.
 [`Sources/AccountTray/CompactAccountRow.swift`](../Sources/AccountTray/CompactAccountRow.swift),
 [`TrayTheme.swift` (`RowVM`)](../Sources/AccountTray/TrayTheme.swift),
 [`StatusModel.glance(for:)`](../Sources/AccountTray/StatusModel.swift)
 
+### reset credits (banked resets)
+
+`ResetCredits { count, nextExpiry }` on `UsageReport.resetCredits`: Codex's banked usage-limit resets
+(Go/Plus/Pro/Business), each redeemable to clear a reached limit early and each expiring 30 days
+after it was credited. The count is `/wham/usage`'s `rate_limit_reset_credits.available_count`;
+`nextExpiry` is the soonest `expires_at` among `status == "available"` entries of
+`GET /wham/rate-limit-reset-credits`, asked for only when the count is non-zero and dropped (count
+kept) if that call fails. Not a window — nothing depletes — and not `credits`, which on the same
+body is the purchased balance. The popover shows a `↺N` chip and a "Banked resets" detail line, both
+hidden at zero; the app never redeems one.
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
+[`parsers/CodexRateLimitParser.swift`](../Sources/AccountTrayCore/parsers/CodexRateLimitParser.swift),
+[`providers/CodexProvider.swift`](../Sources/AccountTrayCore/providers/CodexProvider.swift)
+
+### window period
+
+`WindowPeriod(label:)`: what a window label says — its `length` (`.hours(n)`, `.day`, `.week`,
+`.month`, or nil for an unknown label) and its model `scope` ("Sonnet" in `"7d Sonnet"`, nil for a
+plan-wide window). It supplies `seconds` (the pace length) and `compactLabel` ("5h", "1d", "1w",
+"1m"). The detail panel titles a scoped window by its model — "Weekly · Sonnet", "Weekly · Opus" —
+beside the plain "Weekly window", because Claude reports all three.
+[`Sources/AccountTrayCore/WindowPeriod.swift`](../Sources/AccountTrayCore/WindowPeriod.swift),
+[`RowVM.formatWindow`](../Sources/AccountTray/TrayTheme.swift)
+
 ### reset time
 
 `Window.resetsAt` / `Bucket.resetsAt`: the instant the period rolls over. Claude and Gemini give an
-ISO timestamp; Codex gives `reset_at` (unix epoch) or, failing that, `now + reset_after_seconds`.
+ISO timestamp; Codex gives a unix epoch — `resets_at` in current CLI rollouts, `reset_at` in older log
+rows and `/wham/usage` — or, failing both, `now + reset_after_seconds`. Countdowns switch to days past
+a day ("29d 8h", in the row and in alert bodies) so a monthly reset never reads as "704h 33m".
 Absent reset time means no [pace](#pace-mark) can be computed — the code drops the pace rather than
 guessing one.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
@@ -545,16 +576,28 @@ and closing every window must never quit it. Its button is image-only.
 ### glance
 
 What one menu-bar row says about one provider: `Glance { provider, text, segments }`, built from
-that provider's active account's 5-hour window. The tray stacks glances for Claude and Codex in a
-fixed order; providers with no usable report are dropped.
+that provider's active account's [binding window](#binding-window); `text` names the window
+("1w 100%[-40]"). The tray stacks glances for Claude and Codex in a fixed order; providers with no
+usable report are dropped.
 [`StatusModel.Glance` / `glances`](../Sources/AccountTray/StatusModel.swift)
+
+### binding window
+
+The window that decides whether an account can serve right now, and so the one the
+[glance](#glance) draws. Any plan-wide window at ≥ 100 % wins (of several, the one resetting last);
+`UsageReport.limitReached` — Codex's `rate_limit.limit_reached` or `allowed: false` — fills the gauge
+whichever window it lands on; otherwise the most-used window, a tie going to the shorter one.
+Model-scoped windows ("7d Sonnet", "7d Opus") are passed over unless nothing else is reported: they
+limit one model, not the account. The pace mark uses the chosen window's length.
+[`GlanceFormat.reading` / `bindingWindow`](../Sources/AccountTrayCore/GlanceFormat.swift)
 
 ### glance text / pace bracket
 
 The reading `15%[+5]`: percent of quota *spent*, then `expected − spent` in percentage points, where
 "expected" is the elapsed share of the window. `[+5]` is five points of headroom against the clock,
 `[-12]` is burning ahead of it. Without a reset time there is no bracket. The bars replaced this
-text on screen, but it survives as the status button's tooltip and accessibility label.
+text on screen, but it survives as the status button's tooltip and accessibility label, prefixed with
+the [binding window](#binding-window)'s short label ("5h 15%[+5]").
 [`Sources/AccountTrayCore/GlanceFormat.swift`](../Sources/AccountTrayCore/GlanceFormat.swift),
 [`AppDelegate.updateButton`](../Sources/AccountTray/AppDelegate.swift)
 
@@ -571,7 +614,8 @@ spending runs hot.
 
 The position of the elapsed-time fraction on a meter, i.e. the boundary of the `gap`.
 `GlanceFormat.elapsedFraction` derives it from the reset time and a window length inferred from the
-label (`windowSeconds(forLabel:)`: "week"/"7d" → 7 days, "5h" → 5 hours, default 5 hours).
+label (`windowSeconds(forLabel:)`, via [window period](#window-period): "5h" → 5 hours, "1d" → 1 day,
+"week"/"7d" → 7 days, "month"/"30d" → 30 days, unknown → 5 hours).
 [`Sources/AccountTrayCore/GlanceFormat.swift`](../Sources/AccountTrayCore/GlanceFormat.swift)
 
 ### status-bar glyph

@@ -627,9 +627,20 @@ has two independent width drivers, the same class of fight documented for the po
   `NSImage(size:flipped:)` handler. That handler re-runs per backing scale and per appearance, so
   the gauge follows a light/dark switch with no observer and stays crisp on Retina; `lockFocus`
   would bake one rasterization at one appearance.
+- **Which window** each bar speaks for is the account's *binding window*
+  (`GlanceFormat.reading`): any plan-wide window at 100 % — or Codex's `limit_reached` — draws a
+  full bar (of several exhausted ones, the one resetting last); otherwise the most-used of 5h / 7d /
+  30d, a tie going to the shorter. Claude's model-scoped "7d Sonnet" / "7d Opus" never drive it.
+  The pace mark is placed against that window's own length. A fixed 5h bar drew an idle green gauge
+  for an account whose week was gone — the one reading a quota gauge must never give.
+  `limit_reached` is the one place the gauge and the popover meters knowingly differ: the gauge
+  answers "can this account serve?" and takes the provider's verdict, so it draws full; the meters
+  answer "how much of each window is used?" and keep the reported percentages. Faking 100 % into a
+  meter would misstate a number the provider did report.
 - **The numbers survive** as the button's `toolTip` and accessibility label — one reading per row,
-  named ("Claude Code 11%[+22] · Codex 4%[+30]"), because two anonymous bars leave the tooltip not
-  saying which is which and VoiceOver not saying it at all.
+  named by provider *and* window ("Claude Code 5h 11%[+22] · Codex 1w 100%[-40]"), because two
+  anonymous bars leave the tooltip not saying which is which and VoiceOver not saying it at all, and
+  a bar that can speak for 5h, 1w or 1m has to say which.
 - **No data yet** falls back to the monochrome template gauge glyph, as before.
 
 ### Popover meters
@@ -641,6 +652,31 @@ is right against it. A window that looks alarming in the menu bar has to look al
 popover is opened to find out why. `RowVM.windows` carry each window's elapsed mark
 (5h, 7d/1w, 30d/1m for Free ChatGPT plans); Gemini's
 rolling buckets report no window length, so they pass nil and stay the plain two-part meter.
+
+### Window titles and countdowns
+
+The detail panel lists every window a provider reports, so each title has to be distinct. Titles
+come from `WindowPeriod`: "5-hour window", "Daily window", "Weekly window", "Monthly window"; a
+model-scoped window drops "window" and names its model — Claude's "Weekly · Sonnet" and
+"Weekly · Opus" under the plain "Weekly window". The compact row still prints only the first two
+windows ("5h", "1w" / "1m"). Countdowns switch to days past a day — "29d 8h", never "704h 33m" —
+in the collapsed row's clock and in alert bodies alike.
+
+### Banked resets (Codex)
+
+Banked usage-limit resets are a spare the user holds, not a state that wants attention, so both
+surfaces are quiet and both vanish when the count is zero or unreported.
+
+- **Collapsed row** a `↺2` chip between the meters and the clock, in the plan chip's shape — 9.5 pt
+  semibold monospaced, `Tokens.text2` on `Tokens.card`, 4 pt radius, `.fixedSize()` — with a
+  "2 banked usage-limit resets" tooltip. Two digits and an "Active" pill still leave the line whole
+  at 362 pt (`METER_OUT` sheet `windowed-rows-*`).
+- **Detail panel** one row under the windows and above the credit balance, in the balance row's
+  shape: "Banked resets" at 11.5 pt semibold left, "2 · next expires Oct 3" at 10.5 pt monospaced
+  `Tokens.text2` right (`Tray.monthDay`). Not titled "Resets" — every window line above already
+  reads "Resets …" for its own rollover. Without an expiry the figure is the count alone.
+- No redeem action: redeeming is the CLI's `/usage` flow, and a button that spends a reset from a
+  menu-bar popover is too easy to hit by accident.
 
 ### Extra-usage line
 

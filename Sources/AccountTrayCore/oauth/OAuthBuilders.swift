@@ -71,6 +71,16 @@ public enum OAuthBuilders {
                       "User-Agent": "codex-cli"])
     }
 
+    /// Banked usage-limit resets with their expiry dates. Read-only; redeeming (`…/consume`) is not
+    /// something the app does.
+    public static func codexResetCredits(accessToken: String, accountId: String) -> HTTPRequest {
+        HTTPRequest(method: "GET",
+            url: URL(string: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits")!,
+            headers: ["Authorization": "Bearer \(accessToken)",
+                      "ChatGPT-Account-Id": accountId,
+                      "User-Agent": "codex-cli"])
+    }
+
     public static func codexRefresh(refreshToken: String) -> HTTPRequest {
         let form = "grant_type=refresh_token&client_id=\(codexClientID)&refresh_token=\(refreshToken)"
         return HTTPRequest(method: "POST",

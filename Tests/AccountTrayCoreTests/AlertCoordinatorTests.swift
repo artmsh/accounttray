@@ -238,3 +238,25 @@ private func makeCoordinator(delivery: FakeDelivery, url: URL? = nil) -> AlertCo
     let titles = delivery.posted.map(\.title)
     #expect(titles == titles.sorted())
 }
+
+// MARK: - Reset time in the body
+
+/// A monthly window's reset is weeks out; "resets in 704h" is not a reading anyone can use.
+@Test func relativeTimeCountsDaysPastADay() {
+    let now = Date(timeIntervalSince1970: 1_780_000_000)
+    #expect(AlertCoordinator.relativeTime(now.addingTimeInterval(704 * 3600 + 33 * 60), now: now) == "29d 8h")
+    #expect(AlertCoordinator.relativeTime(now.addingTimeInterval(2 * 86400), now: now) == "2d")
+    #expect(AlertCoordinator.relativeTime(now.addingTimeInterval(23 * 3600 + 5 * 60), now: now) == "23h 5m")
+    #expect(AlertCoordinator.relativeTime(now.addingTimeInterval(3 * 3600), now: now) == "3h")
+    #expect(AlertCoordinator.relativeTime(now.addingTimeInterval(20), now: now) == "1m")
+}
+
+@Test func monthlyWarningBodyReadsInDays() {
+    let coord = makeCoordinator(delivery: FakeDelivery())
+    let reset = Date().addingTimeInterval(704 * 3600 + 33 * 60 + 30)
+    let metric = AlertMetric(provider: .codex, poolKey: "codex:a@x", displayLabel: "a@x",
+                             metricId: "30d", metricName: "30d",
+                             kind: .usedPercent(75, resetAt: reset))
+    let groups = coord.group(events: [AlertEvent(metric: metric, severity: .warning)])
+    #expect(groups.map(\.body) == ["30d at 75%, resets in 29d 8h"])
+}

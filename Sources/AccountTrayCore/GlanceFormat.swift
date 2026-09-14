@@ -13,11 +13,7 @@ public enum GlanceFormat {
 
     /// Window length implied by a provider's label ("5h", "1 week", "30d"), else `defaultWindowSeconds`.
     public static func windowSeconds(forLabel label: String) -> TimeInterval {
-        let l = label.lowercased()
-        if l.contains("month") || l.contains("1m") || l.contains("30d") { return 30 * 24 * 3600 }
-        if l.contains("week") || l.contains("1w") || l.contains("7d") { return 7 * 24 * 3600 }
-        if let n = firstNumber(in: l), n > 0, n <= 24 { return n * 3600 }
-        return defaultWindowSeconds
+        WindowPeriod(label: label).seconds ?? defaultWindowSeconds
     }
 
     /// Elapsed share (0...1) of a window that resets at `resetsAt`, or nil when unknown.
@@ -67,11 +63,57 @@ public enum GlanceFormat {
         return Segments(lead: min(s, e), gap: abs(s - e), tail: 1 - max(s, e), aheadOfPace: s > e)
     }
 
-    private static func firstNumber(in s: String) -> Double? {
-        var digits = ""
-        for ch in s {
-            if ch.isNumber { digits.append(ch) } else if !digits.isEmpty { break }
+    /// What one menu-bar row reads for one account: the window it speaks for, and that window's
+    /// spend against the clock. `label` is the short form the tooltip names the window by.
+    public struct Reading: Equatable {
+        public let window: Window
+        public let label: String
+        public let spentPercent: Double
+        public let text: String
+        public let segments: Segments
+    }
+
+    /// The glance speaks for the account's *binding window* — the one that decides whether the
+    /// account can serve — paced against that window's own length.
+    ///
+    /// - An exhausted window (≥ 100 %) wins. Of several, the one resetting last binds: the account
+    ///   stays blocked until it rolls over.
+    /// - `limitReached` (Codex's own verdict) fills the gauge even when no window reads 100 %.
+    /// - Otherwise the most-used window; a tie goes to the shorter window, the one that moves first.
+    /// - Model-scoped windows (Claude's "7d Sonnet", "7d Opus") only limit that model, so they are
+    ///   passed over unless the account reports nothing else.
+    ///
+    /// Always showing the 5-hour window drew an idle, green 5h bar for an account whose weekly
+    /// allowance was gone — an account that read as free and could not serve.
+    public static func reading(windows: [Window], limitReached: Bool = false, now: Date = Date()) -> Reading? {
+        guard let w = bindingWindow(in: windows) else { return nil }
+        let spent = limitReached ? 100 : min(max(w.usedPercent, 0), 100)
+        let elapsed = elapsedFraction(resetsAt: w.resetsAt,
+                                      windowSeconds: windowSeconds(forLabel: w.label), now: now)
+        return Reading(window: w,
+                       label: WindowPeriod(label: w.label).compactLabel ?? w.label,
+                       spentPercent: spent,
+                       text: text(spentPercent: spent, elapsedFraction: elapsed),
+                       segments: segments(spentPercent: spent, elapsedFraction: elapsed))
+    }
+
+    /// See `reading(windows:limitReached:now:)` for the rule.
+    public static func bindingWindow(in windows: [Window]) -> Window? {
+        let planWide = windows.filter { WindowPeriod(label: $0.label).scope == nil }
+        let candidates = planWide.isEmpty ? windows : planWide
+        let length = { (w: Window) in windowSeconds(forLabel: w.label) }
+        let exhausted = candidates.filter { $0.usedPercent >= 100 }
+        if !exhausted.isEmpty {
+            return exhausted.max { a, b in
+                let ra = a.resetsAt ?? .distantPast, rb = b.resetsAt ?? .distantPast
+                return ra != rb ? ra < rb : length(a) < length(b)
+            }
         }
-        return Double(digits)
+        // Tie → shorter is said by the comparator itself (the longer of two equally used windows is
+        // the lesser one) rather than left to `max(by:)`'s keep-the-first, which would make the
+        // answer depend on the order the provider happened to list its windows in.
+        return candidates.max { a, b in
+            a.usedPercent != b.usedPercent ? a.usedPercent < b.usedPercent : length(a) > length(b)
+        }
     }
 }

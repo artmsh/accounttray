@@ -6,7 +6,7 @@
 [![Swift](https://img.shields.io/badge/Swift-6-orange?logo=swift)](https://swift.org)
 
 A native macOS menu-bar "quota cockpit" for people juggling multiple AI-coding accounts.
-Track plan, quota windows (5h / 1w) + reset timings, extra usage / spend / balance, and the active
+Track plan, quota windows (5h / daily / weekly / monthly) + reset timings, extra usage / spend / balance, and the active
 account across **Claude Code**, **Codex**, **Gemini CLI**, **DeepSeek**, and the API-key accounts —
 **Anthropic API**, **OpenAI API**, **OpenRouter** and **Vercel AI Gateway** — and hot-swap the
 active Claude / Codex account when one taps out.
@@ -14,9 +14,10 @@ active Claude / Codex account when one taps out.
 ![AccountTray popover](docs/screenshots/popover.png)
 
 The menu-bar glance is image-only: a bar for Claude and one for Codex, each the active account's
-5-hour window, recoloured green → amber → red as it depletes, with a pace mark where the clock has
-got to. The textual reading — `22%[+23]`, spend plus a pace bracket — is the button's tooltip and
-accessibility label. Below, the glyph as the app rasterizes it, at 8× (the status item can sit under
+binding window — an exhausted weekly or monthly allowance wins over an idle 5-hour one, otherwise the
+most-used window — recoloured green → amber → red as it depletes, with a pace mark where the clock
+has got to. The textual reading — `5h 22%[+23]`, the window, spend and a pace bracket — is the
+button's tooltip and accessibility label. Below, the glyph as the app rasterizes it, at 8× (the status item can sit under
 the notch, where it cannot be photographed):
 
 ![Menu-bar glance](docs/screenshots/glance.png)
@@ -29,10 +30,13 @@ without a token yet read as "unavailable":
 
 ## Features
 
-- **Glanceable menu bar** — stacked bars on the active Claude and Codex 5-hour windows,
-  system-adaptive; `%[±pace]` in the tooltip and the accessibility label.
-- **Per-provider groups** — minimal rows with inline 5h / 1w fuel-gauge meters; tap to expand
-  the full breakdown (windows, reset times, extra usage / credit balance, manage / sign-out).
+- **Glanceable menu bar** — stacked bars on the active Claude and Codex accounts' binding windows
+  (whichever window actually limits the account), system-adaptive; `window %[±pace]` in the tooltip
+  and the accessibility label.
+- **Per-provider groups** — minimal rows with inline 5h / 1w (1m on Free ChatGPT) fuel-gauge
+  meters and a `↺N` chip for banked Codex usage-limit resets; tap to expand the full breakdown
+  (windows, reset times, banked resets with the soonest expiry, extra usage / credit balance,
+  manage / sign-out).
 - **Confirmed switching** — flip the active Claude / Codex account; a confirm step guards the
   live-credential swap, then a toast confirms.
 - **In-app OAuth** — add an account → browser hand-off → token captured into the macOS Keychain
@@ -150,7 +154,7 @@ panel (not an error).
 | Provider | Quota source | Switchable |
 |----------|--------------|:----------:|
 | Claude Code | `/api/oauth/usage` + `/profile` (5h / 1w windows + extra usage) | ✅ |
-| Codex | local `~/.codex/logs_2.sqlite` rate-limits, else live `chatgpt.com/backend-api/wham/usage` | ✅ |
+| Codex | live `chatgpt.com/backend-api/wham/usage` (+ `/wham/rate-limit-reset-credits` when resets are banked), else local `~/.codex/logs_2.sqlite` rate-limits | ✅ |
 | Gemini CLI | `cloudcode-pa…:retrieveUserQuota` rolling buckets | — |
 | DeepSeek | `api.deepseek.com/user/balance` (pay-as-you-go) | — |
 | Anthropic API | `/v1/organizations/cost_report` month-to-date spend — **admin credential only**; a plain key reports none | — |

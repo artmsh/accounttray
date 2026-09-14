@@ -246,8 +246,9 @@ final class StatusModel: ObservableObject {
             ?? config.accounts.first { $0.provider == id }
     }
 
-    /// What one menu-bar row draws: the 5h window's spend against the clock. The bar renders the
-    /// `segments`; `text` ("15%[+5]") survives as the button's tooltip and accessibility label,
+    /// What one menu-bar row draws: the binding window's spend against the clock (see
+    /// `GlanceFormat.reading`). The bar renders the `segments`; `text` ("1w 15%[+5]", naming the
+    /// window) survives as the button's tooltip and accessibility label,
     /// because a picture alone leaves VoiceOver with nothing to say.
     struct Glance {
         let provider: ProviderID
@@ -261,18 +262,12 @@ final class StatusModel: ObservableObject {
     var glances: [Glance] { [.claude, .codex].compactMap(glance(for:)) }
 
     func glance(for id: ProviderID) -> Glance? {
-        guard let a = activeAccount(id), case .success(let report)? = reports[a] else { return nil }
-        guard let w = report.windows.first(where: { win in
-            let l = win.label.lowercased()
-            return ["5", "hour", "5h", "5-hour"].contains { l.contains($0) }
-        }) ?? report.windows.first else { return nil }
-        let spent = min(max(w.usedPercent, 0), 100)
-        let elapsed = GlanceFormat.elapsedFraction(
-            resetsAt: w.resetsAt,
-            windowSeconds: GlanceFormat.windowSeconds(forLabel: w.label))
-        return Glance(provider: id,
-                      text: GlanceFormat.text(spentPercent: spent, elapsedFraction: elapsed),
-                      segments: GlanceFormat.segments(spentPercent: spent, elapsedFraction: elapsed))
+        guard let a = activeAccount(id), case .success(let report)? = reports[a],
+              let r = GlanceFormat.reading(windows: report.windows,
+                                           limitReached: report.limitReached) else { return nil }
+        // The window is named: once the gauge can speak for 5h, 1w or 1m, a bare "100%" no longer
+        // says which allowance ran out.
+        return Glance(provider: id, text: "\(r.label) \(r.text)", segments: r.segments)
     }
 
     /// Detect a window that just reset (was busy, now near-empty) and notify once.

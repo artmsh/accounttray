@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import SQLite3
 @testable import AccountTrayCore
 
 /// A directory that is never created: the Claude markers read from it find nothing.
@@ -75,6 +76,96 @@ private func scratchRoot() -> URL {
     #expect(report.windows.count == 2)
     #expect(report.windows.first { $0.label == "5h" }?.usedPercent == 42)
     #expect(report.windows.first { $0.label == "7d" }?.usedPercent == 84)
+}
+
+@Test func codexProviderReportsLimitReached() async throws {
+    let http = StubHTTPClient()
+    http.responses["https://chatgpt.com/backend-api/wham/usage"] = .init(status: 200, body: Data(#"""
+    {"plan_type":"plus","rate_limit":{"allowed":false,"limit_reached":true,
+     "primary_window":{"used_percent":12,"limit_window_seconds":18000,"reset_at":1781437426},
+     "secondary_window":{"used_percent":97,"limit_window_seconds":604800,"reset_at":1781889292}}}
+    """#.utf8))
+    let p = CodexProvider(usageStore: CodexUsageStore(dbPath: "/nonexistent/logs_2.sqlite"), http: http)
+    let cred = Credential.codex(CodexCred(accessToken: "t", accountId: "acct-1", idToken: "", refreshToken: "r", lastRefresh: ""))
+    let report = try await p.fetchUsage(cred, account: Account(provider: .codex, email: "a@x"))
+    #expect(report.limitReached)
+    #expect(report.windows.count == 2)
+}
+
+// MARK: - Codex banked resets
+
+private let codexCred = Credential.codex(CodexCred(accessToken: "t", accountId: "acct-1", idToken: "",
+                                                   refreshToken: "r", lastRefresh: ""))
+private let whamUsage = "https://chatgpt.com/backend-api/wham/usage"
+private let whamResetCredits = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
+
+@Test func codexProviderReportsBankedResetsWithSoonestExpiry() async throws {
+    let http = StubHTTPClient()
+    http.responses[whamUsage] = .init(status: 200, body: Data(Fixtures.codexUsageWithResetCredits.utf8))
+    http.responses[whamResetCredits] = .init(status: 200, body: Data(Fixtures.codexResetCreditsDetails.utf8))
+    let p = CodexProvider(usageStore: CodexUsageStore(dbPath: "/nonexistent/logs_2.sqlite"), http: http)
+    let report = try await p.fetchUsage(codexCred, account: Account(provider: .codex, email: "a@x"))
+    #expect(report.resetCredits == ResetCredits(count: 2, nextExpiry: DateParse.iso("2026-10-03T10:00:00Z")))
+}
+
+/// The expiry is a nicety: a failing details call keeps the count from `/wham/usage`.
+@Test func codexProviderKeepsTheCountWhenDetailsFail() async throws {
+    let http = StubHTTPClient()
+    http.responses[whamUsage] = .init(status: 200, body: Data(Fixtures.codexUsageWithResetCredits.utf8))
+    let p = CodexProvider(usageStore: CodexUsageStore(dbPath: "/nonexistent/logs_2.sqlite"), http: http)
+    let report = try await p.fetchUsage(codexCred, account: Account(provider: .codex, email: "a@x"))
+    #expect(report.resetCredits == ResetCredits(count: 2, nextExpiry: nil))
+}
+
+/// A throwaway `logs_2.sqlite` holding one `rate_limits` row, as the CLI writes it.
+private func codexLogDB(body: String) throws -> (path: String, cleanup: () -> Void) {
+    let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("codexlogs-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let db = dir.appendingPathComponent("logs_2.sqlite")
+    var handle: OpaquePointer?
+    guard sqlite3_open(db.path, &handle) == SQLITE_OK else { throw CocoaError(.fileWriteUnknown) }
+    sqlite3_exec(handle, """
+        CREATE TABLE logs (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL,
+          ts_nanos INTEGER NOT NULL, level TEXT NOT NULL, target TEXT NOT NULL, feedback_log_body TEXT);
+        INSERT INTO logs (ts, ts_nanos, level, target, feedback_log_body)
+          VALUES (1, 0, 'TRACE', 'x', '\(body.replacingOccurrences(of: "'", with: "''"))');
+        """, nil, nil, nil)
+    sqlite3_close(handle)
+    return (db.path, { try? FileManager.default.removeItem(at: dir) })
+}
+
+/// Banked resets exist only on `/wham/usage`, so the live reading is asked for even when the log
+/// has windows — and, being this credential's own reading rather than whichever account the CLI
+/// last ran as, its windows are the ones reported.
+@Test func codexProviderPrefersTheLiveReadingOverTheLog() async throws {
+    let log = try codexLogDB(body: Fixtures.codexLogBody)
+    defer { log.cleanup() }
+    let http = StubHTTPClient()
+    http.responses[whamUsage] = .init(status: 200, body: Data(Fixtures.codexUsageWithResetCredits.utf8))
+    let p = CodexProvider(usageStore: CodexUsageStore(dbPath: log.path), http: http)
+    let report = try await p.fetchUsage(codexCred, account: Account(provider: .codex, email: "a@x"))
+    #expect(report.windows.first { $0.label == "5h" }?.usedPercent == 42)   // live, not the log's 18
+    #expect(report.resetCredits?.count == 2)
+}
+
+@Test func codexProviderFallsBackToTheLogWhenLiveFails() async throws {
+    let log = try codexLogDB(body: Fixtures.codexLogBody)
+    defer { log.cleanup() }
+    let http = StubHTTPClient()
+    http.responses[whamUsage] = .init(status: 401, body: Data(#"{"detail":{"code":"token_expired"}}"#.utf8))
+    let p = CodexProvider(usageStore: CodexUsageStore(dbPath: log.path), http: http)
+    let report = try await p.fetchUsage(codexCred, account: Account(provider: .codex, email: "a@x"))
+    #expect(report.windows.first { $0.label == "5h" }?.usedPercent == 18)
+    #expect(report.resetCredits == nil)
+}
+
+@Test func codexProviderSkipsDetailsWithNoBankedResets() async throws {
+    let http = StubHTTPClient()
+    http.responses[whamUsage] = .init(status: 200, body: Data(Fixtures.codexUsageResponse.utf8))
+    let p = CodexProvider(usageStore: CodexUsageStore(dbPath: "/nonexistent/logs_2.sqlite"), http: http)
+    let report = try await p.fetchUsage(codexCred, account: Account(provider: .codex, email: "a@x"))
+    #expect(report.resetCredits == nil)
+    #expect(!http.seen.contains(whamResetCredits))
 }
 
 private let geminiCred = Credential.gemini(GeminiCred(

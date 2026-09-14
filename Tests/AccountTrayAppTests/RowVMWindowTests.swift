@@ -21,7 +21,7 @@ final class RowVMWindowTests: XCTestCase {
         XCTAssertEqual(r.windows[0].title, "Monthly window")
         XCTAssertEqual(r.windows[0].usedPct, 100)
         XCTAssertEqual(r.windows[0].remaining, 0)
-        XCTAssertEqual(r.primaryReset, "704h 33m")
+        XCTAssertEqual(r.primaryReset, "29d 8h")
         XCTAssertEqual(r.windows[0].resetText, "Resets \(Tray.shortDate(resetDate))")
         XCTAssertNil(r.weekRemaining)
     }
@@ -68,6 +68,33 @@ final class RowVMWindowTests: XCTestCase {
         XCTAssertEqual(r.primaryReset, "3h 00m")
     }
 
+    /// Claude reports three weekly windows; the detail panel lists all of them, so each needs a
+    /// title of its own. The labels are the ones `ClaudeUsageParser` produces.
+    func testClaudeWeeklyWindowsHaveDistinctTitles() {
+        let now = Date(timeIntervalSince1970: 1780000000)
+        let reset = now.addingTimeInterval(3 * 86400)
+        let report = UsageReport(plan: "Max", windows: [
+            Window(label: "5h", usedPercent: 10, resetsAt: now.addingTimeInterval(3600)),
+            Window(label: "7d", usedPercent: 20, resetsAt: reset),
+            Window(label: "7d Sonnet", usedPercent: 4, resetsAt: reset),
+            Window(label: "7d Opus", usedPercent: 1, resetsAt: reset),
+        ])
+        let r = RowVM(account: Account(provider: .claude, email: "user@example.com"),
+                      result: .success(report), now: now)
+
+        XCTAssertEqual(r.windows.map(\.title),
+                       ["5-hour window", "Weekly window", "Weekly · Sonnet", "Weekly · Opus"])
+        XCTAssertEqual(r.windows.map(\.label), ["5h", "1w", "1w", "1w"])
+        XCTAssertEqual(r.windows[2].resetText, "Resets \(Tray.shortDate(reset))")
+    }
+
+    func testCountdownSwitchesToDaysPastADay() {
+        let now = Date(timeIntervalSince1970: 1780000000)
+        XCTAssertEqual(Tray.countdown(to: now.addingTimeInterval(23 * 3600 + 59 * 60), now: now), "23h 59m")
+        XCTAssertEqual(Tray.countdown(to: now.addingTimeInterval(86400), now: now), "1d 0h")
+        XCTAssertEqual(Tray.countdown(to: now.addingTimeInterval(704 * 3600 + 33 * 60), now: now), "29d 8h")
+    }
+
     func testSingleFiveHourWindow() {
         let now = Date(timeIntervalSince1970: 1780000000)
         let fiveReset = now.addingTimeInterval(1 * 3600 + 45 * 60)
@@ -79,5 +106,43 @@ final class RowVMWindowTests: XCTestCase {
         XCTAssertEqual(r.windows[0].title, "5-hour window")
         XCTAssertEqual(r.primaryReset, "1h 45m")
         XCTAssertNil(r.weekRemaining)
+    }
+}
+
+@MainActor
+final class RowVMResetCreditsTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1780000000)
+    private func vm(_ credits: ResetCredits?) -> RowVM {
+        let report = UsageReport(plan: "Plus",
+                                 windows: [Window(label: "5h", usedPercent: 10, resetsAt: nil)],
+                                 resetCredits: credits)
+        return RowVM(account: Account(provider: .codex, email: "user@example.com"),
+                     result: .success(report), now: now)
+    }
+
+    func testCountAndSoonestExpiry() {
+        let expiry = now.addingTimeInterval(19 * 86400)
+        let r = vm(ResetCredits(count: 2, nextExpiry: expiry))
+        XCTAssertEqual(r.resetCreditCount, 2)
+        XCTAssertEqual(r.resetCreditText, "2 · next expires \(Tray.monthDay(expiry))")
+    }
+
+    func testCountWithoutExpiry() {
+        let r = vm(ResetCredits(count: 1, nextExpiry: nil))
+        XCTAssertEqual(r.resetCreditCount, 1)
+        XCTAssertEqual(r.resetCreditText, "1")
+    }
+
+    func testHiddenWhenZeroOrMissing() {
+        for r in [vm(ResetCredits(count: 0, nextExpiry: nil)), vm(nil)] {
+            XCTAssertNil(r.resetCreditCount)
+            XCTAssertNil(r.resetCreditText)
+        }
+    }
+
+    func testMonthDayFormat() throws {
+        var c = Calendar(identifier: .gregorian); c.timeZone = .current
+        let d = try XCTUnwrap(c.date(from: DateComponents(year: 2026, month: 10, day: 3, hour: 12)))
+        XCTAssertEqual(Tray.monthDay(d), "Oct 3")
     }
 }
