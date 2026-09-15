@@ -113,10 +113,10 @@ Or build from source:
 
 ## Usage stats
 
-The usage window reads `~/.claude/projects/**.jsonl`, `~/.codex/sessions/**.jsonl` and
-`~/.gemini/tmp/*/chats/*.jsonl` directly — nothing is sent anywhere. The last of those is the legacy
-Gemini CLI's log, so its row is labelled "Gemini CLI (legacy)"; Antigravity's own sessions are not
-read yet. The first scan reads every transcript (a few gigabytes takes about a minute); results
+The usage window reads `~/.claude/projects/**.jsonl`, `~/.codex/sessions/**.jsonl`, Antigravity's
+`~/.gemini/antigravity-cli/conversations/*.db`, and legacy Gemini CLI JSONL directly — nothing is
+sent anywhere. Antigravity generation accounting is decoded from the SQLite protobuf records; the
+old source remains a separate "Gemini CLI (legacy)" row. The first scan reads every transcript; results
 are cached per file by size+mtime in `~/.config/account-tray/usage-stats-cache.json`, so later
 opens are incremental and near-instant.
 
@@ -131,8 +131,8 @@ per million tokens to `~/.config/account-tray/pricing.json`:
 ```
 
 `cacheRead` / `cacheWrite5m` / `cacheWrite1h` are optional and default to 0.1× / 1.25× / 2× input.
-"Model time" only counts what a CLI recorded itself (Claude Code's `totalAPIDuration`); Codex and
-Gemini CLI log none, and the window says so rather than guessing from wall-clock gaps.
+"Model time" only counts what a CLI recorded itself (Claude Code's `totalAPIDuration`); Codex,
+Antigravity and Gemini CLI log none, and the window says so rather than guessing from wall-clock gaps.
 
 ## Configure
 
@@ -154,15 +154,16 @@ panel (not an error).
 {"provider": "gemini", "email": "you@example.com", "gcpProject": "your-gcp-project-id"}
 ```
 
-Antigravity is Google's replacement for Gemini CLI, and the rename is display-only: the account is
-still stored under the `gemini` provider id (config, Keychain pool key, alert state), so existing
-accounts carry over untouched, and it still signs in and reads quota the way Gemini CLI did.
+Antigravity is Google's replacement for Gemini CLI. The account stays stored under the `gemini`
+provider id (config, pool key, alert state), so existing accounts carry over. On macOS AccountTray
+prefers the access token that `agy` owns and rotates in its `gemini` / `antigravity` Keychain item;
+it never refreshes or writes that grant. The older pooled credential remains a compatibility fallback.
 
 | Provider | Quota source | Switchable |
 |----------|--------------|:----------:|
 | Claude Code | `/api/oauth/usage` + `/profile` (5h / 1w windows + extra usage) | ✅ |
 | Codex | live `chatgpt.com/backend-api/wham/usage` (+ `/wham/rate-limit-reset-credits` when resets are banked), else local `~/.codex/logs_2.sqlite` rate-limits | ✅ |
-| Antigravity | `cloudcode-pa…:retrieveUserQuota` rolling buckets | — |
+| Antigravity | `retrieveUserQuotaSummary` (Gemini + Claude/GPT 5h/weekly); model and legacy fallbacks | — |
 | DeepSeek | `api.deepseek.com/user/balance` (pay-as-you-go) | — |
 | Anthropic API | `/v1/organizations/cost_report` month-to-date spend — **admin credential only**; a plain key reports none | — |
 | OpenAI API | `/v1/organization/costs` + `/spend_limit` month-to-date spend against the enforced cap — **admin key only** | — |

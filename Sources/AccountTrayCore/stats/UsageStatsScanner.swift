@@ -10,17 +10,21 @@ public struct UsageStatsScanner: Sendable {
         public var claudeProjects: URL?
         public var codexSessions: URL?
         public var geminiTmp: URL?
+        public var antigravityConversations: URL?
 
-        public init(claudeProjects: URL?, codexSessions: URL?, geminiTmp: URL?) {
+        public init(claudeProjects: URL?, codexSessions: URL?, geminiTmp: URL?,
+                    antigravityConversations: URL? = nil) {
             self.claudeProjects = claudeProjects
             self.codexSessions = codexSessions
             self.geminiTmp = geminiTmp
+            self.antigravityConversations = antigravityConversations
         }
 
         public static func standard(home: URL = URL(fileURLWithPath: NSHomeDirectory())) -> Roots {
             Roots(claudeProjects: home.appendingPathComponent(".claude/projects"),
                   codexSessions: home.appendingPathComponent(".codex/sessions"),
-                  geminiTmp: home.appendingPathComponent(".gemini/tmp"))
+                  geminiTmp: home.appendingPathComponent(".gemini/tmp"),
+                  antigravityConversations: home.appendingPathComponent(".gemini/antigravity-cli/conversations"))
         }
     }
 
@@ -105,12 +109,13 @@ public struct UsageStatsScanner: Sendable {
     // MARK: - Discovery
 
     enum SourceKind: Sendable {
-        case claude, codex, gemini
+        case claude, codex, gemini, antigravity
         func parse(_ url: URL) throws -> SessionStat? {
             switch self {
             case .claude: return try ClaudeTranscriptParser.parse(fileURL: url)
             case .codex:  return try CodexRolloutParser.parse(fileURL: url)
             case .gemini: return try GeminiChatParser.parse(fileURL: url)
+            case .antigravity: return try AntigravityDBParser.parse(fileURL: url)
             }
         }
     }
@@ -127,7 +132,24 @@ public struct UsageStatsScanner: Sendable {
         out += jsonlFiles(under: roots.claudeProjects, kind: .claude)
         out += jsonlFiles(under: roots.codexSessions, kind: .codex)
         out += jsonlFiles(under: roots.geminiTmp, kind: .gemini)
+        out += files(under: roots.antigravityConversations, extension: "db", kind: .antigravity)
         return out
+    }
+
+    private func files(under root: URL?, extension ext: String, kind: SourceKind) -> [DiscoveredFile] {
+        guard let root else { return [] }
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(at: root,
+            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]) else { return [] }
+        return urls.compactMap { url in
+            guard url.pathExtension == ext,
+                  let v = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey,
+                                                             .isRegularFileKey]),
+                  v.isRegularFile == true else { return nil }
+            return DiscoveredFile(url: url, kind: kind, size: Int64(v.fileSize ?? 0),
+                                  mtime: v.contentModificationDate?.timeIntervalSince1970 ?? 0)
+        }
     }
 
     private func jsonlFiles(under root: URL?, kind: SourceKind) -> [DiscoveredFile] {

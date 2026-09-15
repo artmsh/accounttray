@@ -234,6 +234,7 @@ struct StatsView: View {
         switch cli {
         case .claudeCode: return .claude
         case .codex:      return .codex
+        case .antigravity:return .gemini
         case .geminiCLI:  return .gemini
         }
     }

@@ -183,6 +183,47 @@ private let geminiCred = Credential.gemini(GeminiCred(
     #expect(report.staticLimits.isEmpty)   // no gcpProject on the account → skipped
 }
 
+@Test func antigravityProviderPrefersMergedQuotaSummary() async throws {
+    let http = StubHTTPClient()
+    http.responses["https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"] =
+        .init(status: 200, body: Data(Fixtures.geminiLoad.utf8))
+    http.responses["https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"] =
+        .init(status: 200, body: Data(Fixtures.antigravityQuotaSummary.utf8))
+    let report = try await GeminiProvider(http: http).fetchUsage(
+        geminiCred, account: Account(provider: .gemini, email: "a@x"))
+    #expect(report.windows.map(\.label) ==
+            ["5h Gemini", "7d Gemini", "5h Claude + GPT", "7d Claude + GPT"])
+    #expect(report.windows.map(\.usedPercent) == [25, 50, 75, 0])
+    #expect(report.buckets.isEmpty)
+    #expect(!http.seen.contains("https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota"))
+}
+
+@Test func quotaSummaryIgnoresUnknownAndMalformedBuckets() throws {
+    let data = Data(#"{"response":{"groups":[{"buckets":[{"bucketId":"gemini-image-5h","remainingFraction":0.1},{"bucketId":"gemini-5h","remainingFraction":"bad"},{"bucketId":"3p-weekly","remainingFraction":0.4}]}]}}"#.utf8)
+    let windows = try #require(GeminiQuotaParser.parseQuotaSummary(data))
+    #expect(windows.map(\.label) == ["7d Claude + GPT"])
+    #expect(windows.first?.usedPercent == 60)
+}
+
+@Test func availableModelsCollapseIntoTwoAntigravityPools() throws {
+    let data = Data(#"{"models":{"a":{"displayName":"Gemini Pro","quotaInfo":{"remainingFraction":0.8}},"b":{"displayName":"Gemini Flash","quotaInfo":{"remainingFraction":0.3}},"c":{"displayName":"Claude Sonnet","quotaInfo":{"remainingFraction":0.6}}}}"#.utf8)
+    let windows = GeminiQuotaParser.parseAvailableModels(data)
+    #expect(windows.map(\.label) == ["5h Gemini", "5h Claude + GPT"])
+    #expect(windows.map(\.usedPercent) == [70, 40])
+}
+
+@Test func antigravityCredentialDecodesGoKeyringEnvelope() throws {
+    let store = InMemorySecretStore()
+    let payload = Data(#"{"token":{"access_token":"native","refresh_token":"never-read","token_type":"Bearer","expiry":"2026-09-15T20:00:00Z"},"id_token":"header.payload.sig","auth_method":"oauth"}"#.utf8)
+    let wrapped = Data(("go-keyring-base64:" + payload.base64EncodedString()).utf8)
+    try store.set(wrapped, service: AntigravityCredentialSource.service,
+                  account: AntigravityCredentialSource.account)
+    let credential = try #require(AntigravityCredentialSource(store: store).read())
+    #expect(credential.accessToken == "native")
+    #expect(credential.idToken == "header.payload.sig")
+    #expect(credential.expiry == DateParse.iso("2026-09-15T20:00:00Z"))
+}
+
 @Test func geminiProviderFetchesStaticLimitsWhenGcpProjectSet() async throws {
     let http = StubHTTPClient()
     http.responses["https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"] = .init(status: 200, body: Data(Fixtures.geminiLoad.utf8))

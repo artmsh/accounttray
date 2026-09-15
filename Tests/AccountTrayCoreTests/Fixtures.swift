@@ -93,6 +93,19 @@ enum Fixtures {
       {"remainingFraction":1.0,"resetTime":"2026-06-14T20:00:00Z","tokenType":"REQUESTS","modelId":"gemini-3.1-flash"}]}
     """#
 
+    // Antigravity :retrieveUserQuotaSummary, values redacted/synthesized from the documented
+    // four stable bucket ids. The parser also accepts the local server's `response` envelope.
+    static let antigravityQuotaSummary = #"""
+    {"groups":[
+      {"displayName":"Gemini","buckets":[
+        {"bucketId":"gemini-5h","remainingFraction":0.75,"resetTime":"2026-09-15T20:00:00Z"},
+        {"bucketId":"gemini-weekly","remainingFraction":0.5,"resetTime":"2026-09-20T00:00:00Z"}]},
+      {"displayName":"Claude + GPT","buckets":[
+        {"bucketId":"3p-5h","remainingFraction":0.25,"resetTime":"2026-09-15T21:00:00Z"},
+        {"bucketId":"3p-weekly","remainingFraction":1.0,"resetTime":"2026-09-21T00:00:00Z"}]}
+    ]}
+    """#
+
     // serviceusage.googleapis.com consumerQuotaMetrics (one page; effectiveLimit is a STRING,
     // Google's int64-as-string JSON convention). A zero-limit bucket must be dropped.
     static let geminiServiceUsage = #"""

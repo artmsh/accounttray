@@ -20,6 +20,7 @@ DerivedData/
 
 .agents/
 .graff/
+.pi/
 skills-lock.json
 
 # CI/release scratch (produced by the workflows, never committed)

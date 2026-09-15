@@ -305,11 +305,13 @@ guessing one.
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
 [`parsers/CodexRateLimitParser.swift`](../Sources/AccountTrayCore/parsers/CodexRateLimitParser.swift)
 
-### bucket (Gemini rolling quota)
+### bucket (legacy Gemini rolling quota)
 
 `Bucket { model, remainingFraction, resetsAt, tokenType }`, one per model, from
-`cloudcode-pa…:retrieveUserQuota`. `remainingFraction` is the reliable field (`remainingAmount` is
-omitted at 100%). A `403` (enterprise/Workspace) leaves buckets empty and shows the tier only.
+`cloudcode-pa…:retrieveUserQuota`, retained as the last enterprise/legacy fallback. Antigravity
+normally reports four `Window`s from `retrieveUserQuotaSummary` (Gemini and Claude/GPT, 5h and
+weekly); accounts without that RPC fall back to two pooled `fetchAvailableModels` windows.
+`remainingFraction` is the reliable field (`remainingAmount` is omitted at 100%).
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift),
 [`parsers/GeminiQuotaParser.swift`](../Sources/AccountTrayCore/parsers/GeminiQuotaParser.swift)
 
@@ -691,10 +693,10 @@ Everything here is mined from the agent CLIs' **local** session logs; nothing is
 
 ### agent CLI
 
-`AgentCLI`: `claudeCode`, `codex`, `geminiCLI` — the log sources, deliberately a separate enum from
+`AgentCLI`: `claudeCode`, `codex`, `antigravity`, `geminiCLI` — the log sources, deliberately a separate enum from
 [`ProviderID`](#provider-id) (there is no DeepSeek CLI log), mapped back to provider identity only
-for drawing the chip. `geminiCLI` reads the legacy Gemini CLI's logs, not Antigravity's, and is
-labelled "Gemini CLI (legacy)" accordingly — it does not borrow the provider's display name.
+for drawing the chip. `antigravity` reads generation accounting from the CLI's SQLite/protobuf
+conversation databases. `geminiCLI` remains the legacy JSONL source and is labelled accordingly.
 [`Sources/AccountTrayCore/stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift),
 [`StatsView.providerID`](../Sources/AccountTray/StatsView.swift)
 
@@ -702,7 +704,9 @@ labelled "Gemini CLI (legacy)" accordingly — it does not borrow the provider's
 
 One transcript / rollout file rolled into a `SessionStat`: id, start/end, tokens, per-model split,
 tool calls, peak context. Claude sessions come from `~/.claude/projects/**/<sessionId>.jsonl`, Codex
-from `~/.codex/sessions/**.jsonl`, Gemini from `~/.gemini/tmp/*/chats/*.jsonl`.
+from `~/.codex/sessions/**.jsonl`, Antigravity from
+`~/.gemini/antigravity-cli/conversations/*.db`, and legacy Gemini from
+`~/.gemini/tmp/*/chats/*.jsonl`.
 [`stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift),
 [`stats/UsageStatsScanner.swift`](../Sources/AccountTrayCore/stats/UsageStatsScanner.swift)
 

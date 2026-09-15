@@ -2,12 +2,13 @@ import Foundation
 
 /// Coding-agent CLIs whose local session logs we mine for global usage stats.
 public enum AgentCLI: String, Codable, Sendable, CaseIterable {
-    case claudeCode, codex, geminiCLI
+    case claudeCode, codex, antigravity, geminiCLI
 
     public var displayName: String {
         switch self {
         case .claudeCode: return "Claude Code"
         case .codex:      return "Codex"
+        case .antigravity:return "Antigravity"
         // The logs read are Gemini CLI's own (`~/.gemini/tmp`), which Antigravity does not write,
         // so the row keeps the CLI's name rather than the provider's new one.
         case .geminiCLI:  return "Gemini CLI (legacy)"

@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import SQLite3
 @testable import AccountTrayCore
 
 // Fixtures mirror the real log shapes (verified against ~/.claude, ~/.codex, ~/.gemini) but the
@@ -248,6 +249,50 @@ private func write(_ lines: [String], to url: URL) throws {
     #expect(s.tokens.reasoning == 222)
     #expect(s.toolCalls == 2)
     #expect(s.maxContextTokens == 12991)
+}
+
+@Test func antigravityDatabaseExposesGenerationTokenAccounting() throws {
+    let dir = try tempDir("antigravity")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("conversation.db")
+    var db: OpaquePointer?
+    #expect(sqlite3_open(file.path, &db) == SQLITE_OK)
+    defer { sqlite3_close(db) }
+    #expect(sqlite3_exec(db, "CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB); CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB);", nil, nil, nil) == SQLITE_OK)
+    let blob = agBytes(1, agEvent(model: "gemini-3.1-pro", input: 20, output: 7,
+                                  cached: 3, system: 5, timestamp: 1_800_000_000))
+    var stmt: OpaquePointer?
+    #expect(sqlite3_prepare_v2(db, "INSERT INTO gen_metadata(idx,data) VALUES(0,?)", -1, &stmt, nil) == SQLITE_OK)
+    let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    _ = blob.withUnsafeBytes { sqlite3_bind_blob(stmt, 1, $0.baseAddress, Int32($0.count), transient) }
+    #expect(sqlite3_step(stmt) == SQLITE_DONE)
+    sqlite3_finalize(stmt)
+    sqlite3_close(db); db = nil
+
+    let session = try #require(try AntigravityDBParser.parse(fileURL: file))
+    #expect(session.cli == .antigravity)
+    #expect(session.tokens == TokenTotals(input: 25, output: 7, cacheRead: 3))
+    #expect(session.byModel["gemini-3.1-pro"] == session.tokens)
+    #expect(session.maxContextTokens == 28)
+}
+
+private func agVarint(_ value: UInt64) -> [UInt8] {
+    var value = value, out: [UInt8] = []
+    repeat { var byte = UInt8(value & 0x7f); value >>= 7; if value != 0 { byte |= 0x80 }; out.append(byte) }
+    while value != 0
+    return out
+}
+private func agNumber(_ field: UInt32, _ value: UInt64) -> [UInt8] {
+    agVarint(UInt64(field) << 3) + agVarint(value)
+}
+private func agBytes(_ field: UInt32, _ bytes: [UInt8]) -> [UInt8] {
+    agVarint(UInt64(field) << 3 | 2) + agVarint(UInt64(bytes.count)) + bytes
+}
+private func agEvent(model: String, input: UInt64, output: UInt64, cached: UInt64,
+                     system: UInt64, timestamp: UInt64) -> [UInt8] {
+    let usage = agNumber(1, system) + agNumber(2, input) + agNumber(3, output) + agNumber(5, cached)
+    let clock = agBytes(4, agNumber(1, timestamp))
+    return agBytes(19, Array(model.utf8)) + agBytes(4, usage) + agBytes(9, clock)
 }
 
 // MARK: - Pricing
