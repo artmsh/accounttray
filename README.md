@@ -113,10 +113,16 @@ installed app as it was and is retried on the next run. Everything is logged to
 - **Keychain prompts.** Until builds are stably signed (#22), each install is a new ad-hoc
   identity, so every auto-install re-prompts for Keychain items AccountTray does not keep in the
   vault. A change of signing identity is logged as a `note:` line.
-- **By hand.** `accounttray-update --dry-run` downloads and verifies without swapping.
-  `--target-dir DIR` installs somewhere other than `/Applications`, `--force` reinstalls the
-  current commit, and `--no-relaunch` never stops or starts the app. `accounttray-update --help`
-  lists the rest. `packaging/test-accounttray-update.sh` runs its hermetic tests.
+- **By hand.** `accounttray-update --dry-run` downloads, unpacks and verifies in a hidden
+  staging dir inside the target directory (which proves it is writable), then removes it without
+  swapping. `--target-dir DIR` installs somewhere other than `/Applications`, `--force` reinstalls
+  the current commit, and `--no-relaunch` never stops or starts the app; a build left running that
+  way keeps executing from a bundle that has been deleted, so restart it yourself.
+  `accounttray-update --help` lists the rest. `packaging/test-accounttray-update.sh` runs its
+  hermetic tests.
+- **Reading `quit.log`.** An update restart is a SIGTERM, so it shows up in
+  `~/Library/Logs/AccountTray/quit.log` as `killed by SIGTERM` at the same second as a `restarted:`
+  line in `update.log`.
 
 > Releases are **ad-hoc signed** until Developer ID signing is set up (see
 > `docs/DISTRIBUTION.md`). On first launch, right-click → Open (or allow it in

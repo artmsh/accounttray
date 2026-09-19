@@ -227,10 +227,12 @@ fetch "$ZIP_URL" "$STAGE/app.zip" || die "could not download $ZIP_URL"
 GOT_SHA="$("$SHASUM" -a 256 "$STAGE/app.zip" | cut -d' ' -f1)"
 [ "$GOT_SHA" = "$ZIP_SHA" ] || die "zip sha256 $GOT_SHA != sidecar $ZIP_SHA (mid-republish or tampered)"
 
-mkdir -p "$TARGET_DIR"
+mkdir -p "$TARGET_DIR" 2>>"$LOG" || die "could not create $TARGET_DIR"
 # Unpacked next to the target, not in $TMPDIR, so the swap below is a rename
-# inside one directory rather than a cross-volume copy.
-UNPACK="$(mktemp -d "$TARGET_DIR/.$APP_NAME-update.XXXXXX")"
+# inside one directory rather than a cross-volume copy. Even --dry-run creates
+# (and removes) this dir, which is what proves the target is writable.
+UNPACK="$(mktemp -d "$TARGET_DIR/.$APP_NAME-update.XXXXXX" 2>>"$LOG")" \
+  || die "could not create a staging dir in $TARGET_DIR (not writable?)"
 # Removed by the EXIT trap together with $STAGE; after a successful swap it
 # holds only the old bundle.
 trap 'rm -rf "$UNPACK"; cleanup' EXIT

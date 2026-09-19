@@ -177,7 +177,16 @@ run newer
 check "stale lock is reclaimed"                   '[ $RC = 0 ] && [ "$(installed)" = bbbb222 ]'
 check "lock is released after a run"              '[ ! -e "$LOGS/update.lock" ]'
 
-# 10. bad usage
+# 10. an unwritable target directory fails before touching anything, and says so
+mkdir -p "$T/ro"
+chmod 555 "$T/ro"
+RC=0
+"$UPDATE" --target-dir "$T/ro" --log-dir "$LOGS" --manifest-url "file://$T/good.json" > "$T/out" 2>&1 || RC=$?
+chmod 755 "$T/ro"
+check "unwritable target exits 1"                 '[ $RC = 1 ]'
+check "unwritable target is logged"               'grep -q "could not create a staging dir" "$LOGS/update.log"'
+
+# 11. bad usage
 run good --bogus
 check "unknown flag exits 2"                      '[ $RC = 2 ]'
 
