@@ -38,8 +38,9 @@ If you also want *that* prompt to stop recurring, the fix is not the vault: it i
 signature**, so the ACL you approve once stays valid across updates. Any identity that is stable
 across rebuilds will do, including a self-signed code-signing certificate, which needs no paid Apple
 membership — `packaging/bundle.sh` signs with whatever `CODESIGN_IDENTITY` names and only defaults
-to ad-hoc (`-`). `docs/DISTRIBUTION.md` documents the Developer ID path, which additionally gets
-notarization and a Gatekeeper-clean first launch; self-signing gets neither, and is untested here.
+to ad-hoc (`-`). The snapshot channel signs with the free-team Apple Development cert when its
+secrets are set (`docs/DISTRIBUTION.md`, *Snapshot signing*); the Developer ID path additionally
+gets notarization and a Gatekeeper-clean first launch.
 
 ## Setup
 

@@ -86,12 +86,13 @@ re-run or the next green push to `main` replaces it; `snapshot.json` is uploaded
 absence is the signal that the assets beside it are not a finished publish
 (see `docs/DISTRIBUTION.md`).
 
-> Releases are **ad-hoc signed** until Developer ID signing is set up (see
-> `docs/DISTRIBUTION.md`). On first launch, right-click → Open (or allow it in
-> System Settings → Privacy & Security). A Developer-ID signature makes Keychain access and
-> launch-at-login prompt-free; ad-hoc builds re-prompt for Keychain access after each update.
-> Moving the credential pool to a vault ([`docs/VAULT.md`](docs/VAULT.md)) removes those prompts
-> without a signing identity.
+> Versioned releases are **ad-hoc signed** until Developer ID signing is set up; the snapshot
+> channel is signed with a stable Apple Development identity once its secrets are set (see
+> `docs/DISTRIBUTION.md`). Neither is notarized, so on first launch right-click → Open (or allow
+> it in System Settings → Privacy & Security). A stable signature keeps Keychain "Always Allow"
+> and launch-at-login across updates; ad-hoc builds re-prompt for Keychain access after each
+> update. Moving the credential pool to a vault ([`docs/VAULT.md`](docs/VAULT.md)) removes the
+> prompts for AccountTray's own items without a signing identity.
 
 Or install the same prebuilt app with **Nix** (Apple Silicon only — the release binary is
 arm64, and nixpkgs 26.11 has dropped `x86_64-darwin`):
@@ -208,7 +209,7 @@ The Nix flake pins `packages.default` to the newest `v<VERSION>` release (`nix/p
 ```sh
 swift build           # build
 swift test            # unit tests (Core + app logic); no network, vault, real credentials or $HOME writes
-./packaging/bundle.sh # build + version-stamp + sign AccountTray.app (ad-hoc by default)
+./packaging/bundle.sh # build + version-stamp + sign AccountTray.app (ad-hoc unless CODESIGN_IDENTITY)
 ./packaging/notarize.sh # notarize + staple a Developer-ID-signed AccountTray.app (see docs/DISTRIBUTION.md)
 
 nix develop           # release/packaging tooling (jq, curl, shellcheck, xcodegen) — no Swift:

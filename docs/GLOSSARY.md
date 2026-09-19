@@ -840,9 +840,11 @@ silently leaves the ref where it was. (Unrelated to the [Codex rate-limit snapsh
 
 ### ad-hoc signed
 
-`codesign -s -`, the default local/release signing. It yields a new code identity per build, which
-is why keychain ACLs stop matching and the [vault](#vault) exists; a Developer ID identity
-(`CODESIGN_IDENTITY`) plus notarization is the alternative.
+`codesign -s -`, the default local signing, and the fallback for snapshots and releases whose
+signing secrets are absent. It yields a new code identity per build, which is why keychain ACLs
+stop matching and the [vault](#vault) exists. The alternatives set `CODESIGN_IDENTITY`: the
+Apple Development cert (snapshots — stable, not notarizable) or a Developer ID identity plus
+notarization (releases).
 [`packaging/bundle.sh`](../packaging/bundle.sh), [`docs/DISTRIBUTION.md`](DISTRIBUTION.md)
 
 ### UI-testing mode
