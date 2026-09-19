@@ -63,6 +63,35 @@ private func makeCoordinator(delivery: FakeDelivery, url: URL? = nil) -> AlertCo
     #expect(delivery.posted.isEmpty)
 }
 
+/// #17: a transient failure between two critical reads must not re-arm the alert.
+@Test func criticalFailureCriticalNotifiesOnce() async {
+    let delivery = FakeDelivery()
+    let coord = makeCoordinator(delivery: delivery)
+    let a = acc(.claude, "a@x")
+    await coord.process(results: [a: .success(report(windows: [window("5h", usedPct: 95)]))], alertsEnabled: true)
+    await coord.process(results: [a: .failure(NSError(domain: "test", code: 1))], alertsEnabled: true)
+    await coord.process(results: [a: .success(report(windows: [window("5h", usedPct: 95)]))], alertsEnabled: true)
+    #expect(delivery.posted.count == 1, "posted \(delivery.posted.count)")
+}
+
+@Test func failureOfOneAccountDoesNotShieldAnother() async {
+    let delivery = FakeDelivery()
+    let coord = makeCoordinator(delivery: delivery)
+    let a = acc(.claude, "a@x")
+    let b = acc(.claude, "b@x")
+    await coord.process(results: [a: .success(report(windows: [window("5h", usedPct: 95)])),
+                                  b: .success(report(windows: [window("5h", usedPct: 95)]))],
+                        alertsEnabled: true)
+    #expect(delivery.posted.count == 2)
+    // `b` is removed from config while `a` fails: `b`'s state is pruned, `a`'s is kept.
+    await coord.process(results: [a: .failure(NSError(domain: "test", code: 1))], alertsEnabled: true)
+    await coord.process(results: [a: .success(report(windows: [window("5h", usedPct: 95)])),
+                                  b: .success(report(windows: [window("5h", usedPct: 95)]))],
+                        alertsEnabled: true)
+    #expect(delivery.posted.count == 3)
+    #expect(delivery.posted[2].title.contains("b@x"))
+}
+
 @Test func disabledAlertsDoNotDeliver() async {
     let delivery = FakeDelivery()
     let coord = makeCoordinator(delivery: delivery)

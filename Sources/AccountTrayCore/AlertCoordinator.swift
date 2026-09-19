@@ -18,8 +18,13 @@ public final class AlertCoordinator: Sendable {
             return normalize(report: report, account: acc)
         }
 
+        let failed = results.compactMap { acc, res -> Account? in
+            if case .failure = res { return acc }
+            return nil
+        }
+
         let state = store.load()
-        let (newState, events) = evaluator.evaluate(metrics, state: state)
+        let (newState, events) = evaluator.evaluate(metrics, state: state, retaining: failed)
         store.save(newState)
 
         guard alertsEnabled, !events.isEmpty else { return }

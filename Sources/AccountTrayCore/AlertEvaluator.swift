@@ -8,7 +8,11 @@ public typealias AlertState = [String: MetricLevel]
 
 extension AlertState {
     func key(for m: AlertMetric) -> String {
-        "\(m.provider.rawValue)\u{0}\(m.poolKey)\u{0}\(m.metricId)"
+        "\(Self.accountPrefix(provider: m.provider, poolKey: m.poolKey))\(m.metricId)"
+    }
+    /// Every key of one account starts with this; the trailing NUL keeps `a@x` from matching `a@xy`.
+    static func accountPrefix(provider: ProviderID, poolKey: String) -> String {
+        "\(provider.rawValue)\u{0}\(poolKey)\u{0}"
     }
     func level(for m: AlertMetric) -> MetricLevel { self[key(for: m)] ?? .healthy }
     mutating func setLevel(_ lv: MetricLevel, for m: AlertMetric) { self[key(for: m)] = lv }
@@ -17,8 +21,13 @@ extension AlertState {
 public struct AlertEvaluator: Sendable {
     public init() {}
 
+    /// `retaining` names accounts whose fetch failed this pass: their keys are carried over
+    /// untouched, since a failed fetch says nothing about the quota — pruning them would drop a
+    /// critical back to the implicit healthy and re-notify on the next good read. Every other key
+    /// not seen this pass (a metric the account stopped reporting, an account no longer configured)
+    /// is pruned.
     public func evaluate(
-        _ metrics: [AlertMetric], state: AlertState
+        _ metrics: [AlertMetric], state: AlertState, retaining: [Account] = []
     ) -> (state: AlertState, events: [AlertEvent]) {
         var next = state
         var events: [AlertEvent] = []
@@ -32,7 +41,8 @@ public struct AlertEvaluator: Sendable {
             if let e = ev { events.append(e) }
         }
 
-        let stale = next.keys.filter { !seen.contains($0) }
+        let kept = retaining.map { AlertState.accountPrefix(provider: $0.provider, poolKey: $0.poolKey) }
+        let stale = next.keys.filter { k in !seen.contains(k) && !kept.contains { k.hasPrefix($0) } }
         for k in stale { next.removeValue(forKey: k) }
         return (next, events)
     }

@@ -107,6 +107,27 @@ private let ev = AlertEvaluator()
     #expect(s2.isEmpty)
 }
 
+@Test func retainsKeysOfFailedAccounts() {
+    let m = metric(pool: "claude:a@x", kind: .usedPercent(95, resetAt: nil))
+    let (s1, _) = ev.evaluate([m], state: [:])
+    let failed = Account(provider: .claude, email: "a@x")
+    #expect(failed.poolKey == "claude:a@x")
+    let (s2, events) = ev.evaluate([], state: s1, retaining: [failed])
+    #expect(s2 == s1)
+    #expect(events.isEmpty)
+}
+
+@Test func retainingOneAccountStillPrunesOthers() {
+    let a = metric(pool: "claude:a@x", kind: .usedPercent(95, resetAt: nil))
+    let ab = metric(pool: "claude:a@xy", kind: .usedPercent(95, resetAt: nil))
+    let (s1, _) = ev.evaluate([a, ab], state: [:])
+    #expect(s1.count == 2)
+    // `a@x` failed; `a@xy` (a prefix-sharing neighbour) is gone from config and must be pruned.
+    let (s2, _) = ev.evaluate([], state: s1, retaining: [Account(provider: .claude, email: "a@x")])
+    #expect(s2.count == 1)
+    #expect(s2.level(for: a) == .critical)
+}
+
 // MARK: - Gemini (remainingFraction 0–1)
 
 @Test func geminiWarning() {
