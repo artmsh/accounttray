@@ -45,10 +45,23 @@ on:
 #   * `curl -k`: Forgejo's chain is leaf `CN=Forgejo` under the private
 #     `CN=Home Network CA` root, which the runner does not trust.
 #
-# Snapshot builds are ad-hoc signed even when the Developer ID secrets exist:
-# notarization is minutes of wall clock, and paying it on every push to main is
-# not worth it for a pre-release channel. Versioned releases still notarize
-# (ci.yml, `release` job).
+# SIGNING vs NOTARIZATION are separate decisions here (#22):
+#   * Snapshots are SIGNED with a stable identity when SNAPSHOT_SIGNING_P12_BASE64
+#     + SNAPSHOT_SIGNING_P12_PASSWORD are set — the "Apple Development: …" cert of
+#     the free team. Signing costs nothing, and a stable code identity is what
+#     lets a Keychain "Always Allow" (and SMAppService launch-at-login) survive
+#     an update. Without those secrets the build is ad-hoc, with a loud warning.
+#   * Snapshots are never NOTARIZED, even when the Developer ID secrets exist:
+#     notarization is minutes of wall clock, not worth paying on every push to
+#     main for a pre-release channel. Versioned releases still notarize (ci.yml,
+#     `release` job).
+# The snapshot secrets deliberately do NOT reuse DEVELOPER_ID_*: the designated
+# requirement differs between an Apple Development and a Developer ID signature,
+# and a DR change is exactly the event that invalidates every Keychain ACL — the
+# bug #22 exists to fix. Sharing the names would silently flip the snapshot
+# channel onto a new code identity the day release notarization is set up.
+# Swapping the snapshot cert for a *renewed* Apple Development cert with the
+# same name is safe: that DR pins the leaf CN, not the cert.
 
 permissions:
   contents: read
@@ -133,8 +146,17 @@ jobs:
       # Everything is built, packaged and hashed BEFORE the first destructive API
       # call. Deleting first and building second would take the live snapshot down
       # for the length of a build, and leave it down entirely if the build failed.
+      #
+      # Signing happens inside this one step: with-signing-keychain.sh imports
+      # the .p12 into a throwaway keychain, runs bundle.sh against it and deletes
+      # it (restoring the user's keychain search list) on the way out, failure
+      # included. Only this step's `env:` carries the key material — the same
+      # rule as the publish token — and nothing after it can sign anything.
       - name: Build .app
         if: steps.check.outputs.go == 'true'
+        env:
+          P12_BASE64: ${{ secrets.SNAPSHOT_SIGNING_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.SNAPSHOT_SIGNING_P12_PASSWORD }}
         run: |
           set -eu
           VER="$(cat VERSION)"
@@ -149,7 +171,11 @@ jobs:
           echo "SHORT=$SHORT"       >> "$GITHUB_ENV"
           echo "BUILD_ID=$BUILD_ID" >> "$GITHUB_ENV"
           echo "building snapshot $BUILD_ID ($SHORT)"
-          BUILD_ID="$BUILD_ID" SNAPSHOT_COMMIT="$SHORT" ./packaging/bundle.sh
+          BUILD_ID="$BUILD_ID" SNAPSHOT_COMMIT="$SHORT" \
+            ./packaging/with-signing-keychain.sh ./packaging/bundle.sh
+          # For the release notes: which identity this build actually carries.
+          SIGNED_BY="$(codesign -dvv AccountTray.app 2>&1 | sed -n 's/^Authority=//p' | head -1)"
+          echo "SIGNED_BY=${SIGNED_BY:-ad-hoc}" >> "$GITHUB_ENV"
 
       - name: Package .zip + .dmg + snapshot.json
         if: steps.check.outputs.go == 'true'
@@ -185,8 +211,9 @@ jobs:
             echo "### AccountTray snapshot $BUILD_ID"
             echo ""
             echo "Rolling build of \`main\` at [\`$SHORT\`]($PUBLIC/$GITHUB_REPOSITORY/commit/$GITHUB_SHA)."
-            echo "Replaced on every green push to main; ad-hoc signed. For a stable build see the"
-            echo "versioned releases (this one is marked pre-release and never becomes \`latest\`)."
+            echo "Replaced on every green push to main; signed: $SIGNED_BY, not notarized. For a"
+            echo "stable build see the versioned releases (this one is marked pre-release and never"
+            echo "becomes \`latest\`)."
             echo ""
             echo "**Recent commits**"
             echo ""

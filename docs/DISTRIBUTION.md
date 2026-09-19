@@ -80,10 +80,15 @@ Notes on the channel:
   `is_draft=0 AND is_prerelease=0`, so it keeps resolving to the newest
   `v<VERSION>`. `draft: true` would have been wrong — a draft creates no git tag
   at all, so the download URLs would 404 for everyone.
-- **Snapshot builds are ad-hoc signed even once the Developer ID secrets exist.**
-  Notarization costs minutes of wall clock, and paying it on every push to `main`
-  is not worth it for a pre-release channel. Same first-launch dance as today
-  (right-click → Open).
+- **Snapshot builds are signed with a stable identity, but never notarized.**
+  With the `SNAPSHOT_SIGNING_*` secrets set (see
+  [Snapshot signing](#snapshot-signing-stable-identity-no-notarization) below)
+  every snapshot carries the same code identity, so Keychain "Always Allow" and
+  launch-at-login survive an update; without them the build is ad-hoc and the
+  run logs a warning. Notarization costs minutes of wall clock and is not worth
+  paying on every push to `main` for a pre-release channel, so it stays
+  release-only even once the Developer ID secrets exist. Same first-launch dance
+  as today (right-click → Open).
 - **Version stamping.** `CFBundleShortVersionString` stays the `VERSION` integer;
   `CFBundleVersion` becomes `<VERSION>.<commit count on main>` (e.g. `4.318`) via
   `BUILD_ID`, and the short sha lands in a private `ATSnapshotCommit` key via
@@ -130,6 +135,76 @@ Notes on the channel:
   token. `DELETE /repos/{owner}/{repo}/tags/{tag}` is a repo-write endpoint rather
   than a releases-unit one, so it is the one call that plausibly 403s under the
   fallback; the step says so in its failure message.
+
+## Snapshot signing (stable identity, no notarization)
+
+Ad-hoc signing (`codesign -s -`) gives every build a new code identity. Keychain
+item ACLs — AccountTray's own pool, and the Claude CLI's `Claude Code-credentials`
+item that a Claude switch writes — and `SMAppService` are matched against that
+identity, so each update re-prompts once per item and "Always Allow" never sticks.
+The fix needs a *stable* identity, not a paid one: the snapshot workflow signs with
+the free-team **Apple Development** certificate.
+
+Why that cert: its designated requirement is
+
+```
+identifier "dev.corevector.accounttray" and anchor apple generic and
+certificate leaf[subject.CN] = "Apple Development: artm.ua@gmail.com (CD4BU2L2WX)" and
+certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */
+```
+
+— it pins the certificate's **name**, not the certificate. Two builds of different
+commits signed with it print byte-identical `codesign -d -r-` output (different
+CDHashes, same DR, and each satisfies the other's DR), and a renewed Apple
+Development cert (same CN) keeps it too. A self-signed cert also works but pins
+`certificate leaf = H"<sha1>"`, so replacing it — e.g. on expiry — changes the code
+identity and costs one more round of prompts.
+
+The workflow wiring (`.forgejo/workflows/snapshot.yml`, *Build .app*):
+`packaging/with-signing-keychain.sh` imports the `.p12` into a throwaway keychain,
+puts it on the user search list for the length of the build, runs `bundle.sh`
+with `CODESIGN_IDENTITY=<sha1>`, then restores the search list and deletes the
+keychain — on failure too. The runner is a LaunchAgent running as the desktop
+user, so nothing may outlive the step. Hardened runtime + secure timestamp are
+unchanged (`bundle.sh` always passes `--options runtime --timestamp`).
+
+One-time setup:
+
+1. **Pick the cert.** `security find-identity -v -p codesigning` — the login
+   keychain may hold more than one "Apple Development: artm.ua@gmail.com
+   (CD4BU2L2WX)" (an old and a renewed one). Either gives the same DR; export the
+   newest one whose key signs without a prompt:
+   `CODESIGN_IDENTITY=<sha1> ./packaging/bundle.sh` succeeds with it.
+2. **Export it as a `.p12`.** Keychain Access → login → *My Certificates* → expand
+   the cert so its private key shows → select the cert → File → Export Items… →
+   *Personal Information Exchange (.p12)* → `snapshot-signing.p12`, with a new
+   password. Export exactly one identity: the helper fails a `.p12` holding two.
+3. **Set the secrets** (never paste the file's bytes anywhere else):
+
+   ```sh
+   base64 -i snapshot-signing.p12 | tea actions secrets create --repo art/accounttray --stdin SNAPSHOT_SIGNING_P12_BASE64
+   tea actions secrets create --repo art/accounttray --stdin SNAPSHOT_SIGNING_P12_PASSWORD   # type the password, then Ctrl-D
+   ```
+
+   or Forgejo → art/accounttray → Settings → Actions → Secrets, same names.
+4. `rm -P snapshot-signing.p12`.
+5. After the next green push to `main`, the *Build .app* log shows
+   `signing with: Apple Development: …` and a `designated =>` line matching the
+   one above, and the release notes say `signed: Apple Development: …`.
+
+The **first** signed snapshot still prompts once per Keychain item: the existing
+ACLs were written against ad-hoc identities. Click "Always Allow"; from then on
+updates keep the grant. The snapshot secrets deliberately do not reuse
+`DEVELOPER_ID_*` — see the header of `snapshot.yml`: a different cert kind means a
+different DR, i.e. another round of prompts on every machine.
+
+Reproduce locally without secrets (uses the login keychain; may show one
+"codesign wants to access key" prompt):
+
+```sh
+CODESIGN_IDENTITY=<sha1 from find-identity> ./packaging/bundle.sh
+codesign -d -r- AccountTray.app
+```
 
 ## Local ad-hoc → Developer ID (manual test)
 
