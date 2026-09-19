@@ -124,6 +124,15 @@ Notes on the channel:
   delete-then-re-create sequence is idempotent, and the upload loop deletes an
   existing asset of the same name before posting, so a partial state is overwritten
   rather than duplicated.
+- **The auto-installer is one such consumer.** `packaging/accounttray-update.sh`
+  (LaunchAgent `dev.corevector.accounttray.update`, installed by
+  `packaging/accounttray-update-agent.sh`) reads `snapshot.json` first and fails
+  closed on every state above: a 404 on the sidecar or the zip, or a zip whose
+  sha256 disagrees with the sidecar (a republish that began between the two
+  fetches), exits non-zero with the installed bundle untouched, and the next run
+  ten minutes later picks up the finished publish. It identifies builds by
+  `shortCommit` against the bundle's `ATSnapshotCommit`, never by `version`,
+  because the commit count in `version` goes backwards on a force-push.
 - **`snapshot` must stay out of every protected-tag rule**, or the delete steps
   return 422 and the channel stalls on the last published build.
 - **Tokens.** The job prefers a `RELEASE_TOKEN` secret and falls back to the run

@@ -47,6 +47,11 @@ jobs:
         run: swift test
         # (XCUITest is not run in CI — it needs an interactive automation session;
         #  it's a local/manual check. The unit suite covers the core + app logic.)
+      # The snapshot auto-installer. Hermetic: fake bundles, file:// sidecars and
+      # a stub for `open`, all under $TMPDIR — it never touches /Applications,
+      # the network, or any running AccountTray on the runner host.
+      - name: Updater tests
+        run: ./packaging/test-accounttray-update.sh
 
   # ── Release on green push to main, only when VERSION was bumped ──────────────
   # There is deliberately no job-level `if:` here. Runs #9 and #10 carried one

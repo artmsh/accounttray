@@ -86,6 +86,38 @@ re-run or the next green push to `main` replaces it; `snapshot.json` is uploaded
 absence is the signal that the assets beside it are not a finished publish
 (see `docs/DISTRIBUTION.md`).
 
+**Auto-install every snapshot.** A LaunchAgent can keep `/Applications/AccountTray.app` on the
+snapshot channel, checking every 10 minutes (and at login):
+
+```sh
+packaging/accounttray-update-agent.sh install     # links ~/.local/bin/accounttray-update, loads the agent
+packaging/accounttray-update-agent.sh status      # launchd state + last log lines
+packaging/accounttray-update-agent.sh uninstall   # unloads the agent, removes the plist and the link
+```
+
+Run `install` from the checkout you keep: `~/.local/bin/accounttray-update` is a symlink into it.
+Each run compares `snapshot.json`'s `shortCommit` with the installed bundle's `ATSnapshotCommit`
+and exits without touching anything when they match. Otherwise it downloads the zip, checks its
+sha256 against the sidecar, unpacks it with `ditto` next to the target, requires
+`codesign --verify --deep --strict` (ad-hoc and stably-signed builds both pass) and the expected
+bundle id and commit, then swaps the bundle in and strips quarantine. Any failure leaves the
+installed app as it was and is retried on the next run. Everything is logged to
+`~/Library/Logs/AccountTray/update.log`.
+
+- **Relaunch.** If the replaced build was running, the updater stops exactly the pids whose
+  executable is `/Applications/AccountTray.app/Contents/MacOS/AccountTray` and opens the new one.
+  Dev builds and other copies are never signalled, and nothing is quit by name. If AccountTray was
+  not running, the new build is installed and left stopped.
+- **Channel switch.** A versioned release carries no `ATSnapshotCommit`, so with the agent loaded,
+  an installed `v<N>` is replaced by the snapshot. Uninstall the agent to stay on releases.
+- **Keychain prompts.** Until builds are stably signed (#22), each install is a new ad-hoc
+  identity, so every auto-install re-prompts for Keychain items AccountTray does not keep in the
+  vault. A change of signing identity is logged as a `note:` line.
+- **By hand.** `accounttray-update --dry-run` downloads and verifies without swapping.
+  `--target-dir DIR` installs somewhere other than `/Applications`, `--force` reinstalls the
+  current commit, and `--no-relaunch` never stops or starts the app. `accounttray-update --help`
+  lists the rest. `packaging/test-accounttray-update.sh` runs its hermetic tests.
+
 > Releases are **ad-hoc signed** until Developer ID signing is set up (see
 > `docs/DISTRIBUTION.md`). On first launch, right-click → Open (or allow it in
 > System Settings → Privacy & Security). A Developer-ID signature makes Keychain access and
