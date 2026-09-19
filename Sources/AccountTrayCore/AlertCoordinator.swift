@@ -72,17 +72,29 @@ public final class AlertCoordinator: Sendable {
                     kind: .balance(bl.total)
                 )
             }
-        case .anthropicAPI, .openaiAPI, .openrouter, .vercelAIGateway:
-            // Deliberately silent. These would otherwise fall into DeepSeek's balance-hits-zero
-            // policy, where it does not hold: a $0 OpenRouter or Vercel balance is not an outage
-            // (BYOK and free models keep working; a Vercel team falls through to its billing
-            // method), so a brand-new or deliberately-empty account would fire a *critical* on its
-            // first refresh and, since a permanent zero never recovers, never clear.
-            //
-            // Their real ceilings — OpenAI's enforced `spend_limit`, OpenRouter's per-key cap —
-            // are hard billing caps, not quota windows that reset, so reusing the 70/90 window
-            // ladder on them would be the wrong alarm at the wrong thresholds. Alerting on those
-            // is deferred until they get thresholds of their own.
+        case .openaiAPI, .openrouter:
+            // Only a hard spend cap alerts, on its own ladder (see `AlertMetric.Kind.spendOfCap`).
+            // The report carries one only when it is real: OpenAI's `spend_limit` when enforcing,
+            // OpenRouter's key cap when it refills monthly. Everything else here stays silent, the
+            // balance included — see the arm below.
+            guard let e = report.extra, e.isEnabled,
+                  let cap = e.monthlyLimit, cap > 0, let spent = e.usedCredits
+            else { return [] }
+            return [AlertMetric(
+                provider: account.provider, poolKey: account.poolKey, displayLabel: label,
+                // A fixed id, never `e.label`: OpenRouter's caption changes with the cap, and the
+                // id is the persisted state key.
+                metricId: "spend-cap", metricName: "Monthly spend cap",
+                kind: .spendOfCap(spent: spent, cap: cap, currency: e.currency)
+            )]
+        case .anthropicAPI, .vercelAIGateway:
+            // Deliberately silent: neither report carries a cap (Anthropic's is month-to-date spend
+            // alone, Vercel's a lifetime total and a balance). And no API-key balance may fall into
+            // DeepSeek's balance-hits-zero policy, where it does not hold: a $0 OpenRouter or Vercel
+            // balance is not an outage (BYOK and free models keep working; a Vercel team falls
+            // through to its billing method), so a brand-new or deliberately-empty account would
+            // fire a *critical* on its first refresh and, since a permanent zero never recovers,
+            // never clear.
             return []
         }
     }
@@ -142,7 +154,7 @@ public final class AlertCoordinator: Sendable {
         case .deepseek:
             return sorted.joined(separator: ", ")
         case .anthropicAPI, .openaiAPI, .openrouter, .vercelAIGateway:
-            return sorted.joined(separator: ", ")   // unreachable: `normalize` emits no metrics
+            return spendCapBody(events, sorted, verb: "at")
         }
     }
 
@@ -163,7 +175,7 @@ public final class AlertCoordinator: Sendable {
             if events.count == 1 { return "\(sorted[0]) balance depleted" }
             return sorted.joined(separator: ", ") + " — balance depleted"
         case .anthropicAPI, .openaiAPI, .openrouter, .vercelAIGateway:
-            return sorted.joined(separator: ", ")   // unreachable: `normalize` emits no metrics
+            return spendCapBody(events, sorted, verb: "critical at")
         }
     }
 
@@ -180,8 +192,17 @@ public final class AlertCoordinator: Sendable {
             if events.count == 1 { return "\(sorted[0]) balance restored" }
             return sorted.joined(separator: ", ") + " — balance restored"
         case .anthropicAPI, .openaiAPI, .openrouter, .vercelAIGateway:
-            return sorted.joined(separator: ", ")   // unreachable: `normalize` emits no metrics
+            return spendCapBody(events, sorted, verb: "back to")
         }
+    }
+
+    /// "Monthly spend cap at 82% — $82.00 of $100.00". `normalize` emits at most one cap metric
+    /// per account, so a group is a single event.
+    private func spendCapBody(_ events: [AlertEvent], _ sorted: [String], verb: String) -> String {
+        guard events.count == 1, case .spendOfCap(let spent, let cap, let cur) = events[0].metric.kind
+        else { return sorted.joined(separator: ", ") }
+        let pct = Int((spent / cap * 100).rounded())
+        return "\(sorted[0]) \(verb) \(pct)% — \(Self.money(spent, cur)) of \(Self.money(cap, cur))"
     }
 
     // MARK: - Helpers
@@ -196,7 +217,7 @@ public final class AlertCoordinator: Sendable {
         switch kind {
         case .usedPercent(_, let d): return d
         case .remainingFraction(_, let d): return d
-        case .balance: return nil
+        case .balance, .spendOfCap: return nil
         }
     }
 
@@ -220,6 +241,31 @@ public final class AlertCoordinator: Sendable {
         case .openaiAPI: return "OpenAI API"
         case .openrouter: return "OpenRouter"
         case .vercelAIGateway: return "Vercel AI Gateway"
+        }
+    }
+
+    private static let moneyFmt: NumberFormatter = {
+        // Pinned like the app's `Tray.money`: a notification should not read "$1,234.56" on one
+        // machine and "1 234,56 $" on another.
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.numberStyle = .decimal
+        f.groupingSeparator = ","
+        f.decimalSeparator = "."
+        f.usesGroupingSeparator = true
+        f.minimumFractionDigits = 2
+        f.maximumFractionDigits = 2
+        f.roundingMode = .halfUp
+        return f
+    }()
+
+    static func money(_ v: Double, _ currency: String?) -> String {
+        let n = moneyFmt.string(from: NSNumber(value: v)) ?? String(format: "%.2f", v)
+        switch (currency ?? "USD").uppercased() {
+        case "USD": return "$" + n
+        case "EUR": return "€" + n
+        case "GBP": return "£" + n
+        default:    return "\(n) \(currency ?? "")"
         }
     }
 

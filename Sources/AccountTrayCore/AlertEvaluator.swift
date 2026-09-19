@@ -63,6 +63,15 @@ public struct AlertEvaluator: Sendable {
 
         case .balance(let bal):
             return bal <= 0 ? .critical : .healthy
+
+        case .spendOfCap(let spent, let cap, _):
+            // Spend only climbs within a period, so the recovery floor sits well below the warning
+            // line: it clears on the period's rollover (or a much larger cap), not on noise.
+            let frac = spent / cap
+            if frac >= 0.95 { return .critical }
+            if frac >= 0.80 { return prior == .critical ? .critical : .warned }
+            if frac <= 0.50 { return .healthy }
+            return prior
         }
     }
 

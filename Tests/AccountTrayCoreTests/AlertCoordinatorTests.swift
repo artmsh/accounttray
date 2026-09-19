@@ -232,15 +232,80 @@ private func makeCoordinator(delivery: FakeDelivery, url: URL? = nil) -> AlertCo
     // Deliberate: an empty OpenRouter or Vercel balance is not an outage the way an empty DeepSeek
     // prepaid balance is (BYOK and free models keep serving; a Vercel team falls through to its
     // billing method), and a permanent zero would fire critical on the first refresh and never
-    // recover. `normalize` therefore emits nothing for these providers at all.
+    // recover. Without a spend cap `normalize` therefore emits nothing for these providers.
     let coord = makeCoordinator(delivery: FakeDelivery())
     for id: ProviderID in [.anthropicAPI, .openaiAPI, .openrouter, .vercelAIGateway] {
         let a = acc(id, "k")
-        let r = UsageReport(extra: ExtraUsage(isEnabled: true, usedCredits: 4_000, monthlyLimit: 10,
+        let r = UsageReport(extra: ExtraUsage(isEnabled: true, usedCredits: 4_000, monthlyLimit: nil,
                                               currency: "USD", label: "Spend · month"),
                             balance: [balance("USD", Decimal(0))])
         #expect(coord.normalize(report: r, account: a).isEmpty, "\(id.rawValue) raised a metric")
     }
+}
+
+private func capReport(spent: Double, cap: Double?, label: String = "Spend · month") -> UsageReport {
+    UsageReport(extra: ExtraUsage(isEnabled: true, usedCredits: spent, monthlyLimit: cap,
+                                  currency: "USD", label: label))
+}
+
+@Test func spendCapRaisesOneMetricForCappedProviders() {
+    let coord = makeCoordinator(delivery: FakeDelivery())
+    for id: ProviderID in [.openaiAPI, .openrouter] {
+        let ms = coord.normalize(report: capReport(spent: 40, cap: 100), account: acc(id, "k"))
+        #expect(ms.count == 1, "\(id.rawValue)")
+        #expect(ms.first?.metricId == "spend-cap")
+        #expect(ms.first?.kind == .spendOfCap(spent: 40, cap: 100, currency: "USD"))
+    }
+}
+
+@Test func spendCapIdIgnoresTheCaption() {
+    // OpenRouter's caption flips between "Key cap · month" and "Spend · month"; the persisted key
+    // must not.
+    let coord = makeCoordinator(delivery: FakeDelivery())
+    let a = acc(.openrouter, "k")
+    let m1 = coord.normalize(report: capReport(spent: 1, cap: 10, label: "Key cap · month"), account: a)
+    let m2 = coord.normalize(report: capReport(spent: 1, cap: 10, label: "Spend · month"), account: a)
+    #expect(m1.map(\.metricId) == m2.map(\.metricId))
+}
+
+@Test func spendCapAbsentOrZeroStaysSilent() {
+    let coord = makeCoordinator(delivery: FakeDelivery())
+    for id: ProviderID in [.openaiAPI, .openrouter] {
+        let a = acc(id, "k")
+        #expect(coord.normalize(report: capReport(spent: 99, cap: nil), account: a).isEmpty)
+        #expect(coord.normalize(report: capReport(spent: 99, cap: 0), account: a).isEmpty)
+        #expect(coord.normalize(report: UsageReport(), account: a).isEmpty)
+    }
+    // Neither report ever carries a cap today; were one to appear it still would not alert.
+    for id: ProviderID in [.anthropicAPI, .vercelAIGateway] {
+        #expect(coord.normalize(report: capReport(spent: 99, cap: 100), account: acc(id, "k")).isEmpty)
+    }
+}
+
+@Test func spendCapWarningCriticalRecoveredDelivered() async {
+    let delivery = FakeDelivery()
+    let coord = makeCoordinator(delivery: delivery)
+    let a = acc(.openaiAPI, "org")
+    await coord.process(results: [a: .success(capReport(spent: 60, cap: 100))], alertsEnabled: true)
+    #expect(delivery.posted.isEmpty)
+    await coord.process(results: [a: .success(capReport(spent: 82, cap: 100))], alertsEnabled: true)
+    await coord.process(results: [a: .success(capReport(spent: 85, cap: 100))], alertsEnabled: true)
+    await coord.process(results: [a: .success(capReport(spent: 1_234.5, cap: 1_250))], alertsEnabled: true)
+    await coord.process(results: [a: .success(capReport(spent: 3, cap: 100))], alertsEnabled: true)
+    #expect(delivery.posted.map(\.title) == Array(repeating: "OpenAI API · org", count: 3))
+    #expect(delivery.posted.map(\.body) == [
+        "Monthly spend cap at 82% — $82.00 of $100.00",
+        "Monthly spend cap critical at 99% — $1,234.50 of $1,250.00",
+        "Monthly spend cap back to 3% — $3.00 of $100.00",
+    ])
+}
+
+@Test func uncappedApiKeyDeliversNothing() async {
+    let delivery = FakeDelivery()
+    let coord = makeCoordinator(delivery: delivery)
+    let a = acc(.openrouter, "k")
+    await coord.process(results: [a: .success(capReport(spent: 9_999, cap: nil))], alertsEnabled: true)
+    #expect(delivery.posted.isEmpty)
 }
 
 @Test func apiKeyProvidersDeliverNoNotifications() async {

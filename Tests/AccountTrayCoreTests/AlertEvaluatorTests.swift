@@ -203,3 +203,35 @@ private let ev = AlertEvaluator()
     #expect(events.count == 1)
     #expect(events[0].severity == .recovered)
 }
+
+// MARK: - Spend cap (spendOfCap)
+
+private func cap(_ spent: Double, of cap: Double = 100) -> AlertMetric {
+    metric(.openaiAPI, pool: "openaiAPI:org", metricId: "spend-cap",
+           kind: .spendOfCap(spent: spent, cap: cap, currency: "USD"))
+}
+
+@Test func spendCapLadder() {
+    // 79 % is below the cap's warning line even though it is past the window ladder's 70.
+    #expect(ev.evaluate([cap(79)], state: [:]).events.isEmpty)
+    let (s1, e1) = ev.evaluate([cap(80)], state: [:])
+    #expect(e1.map(\.severity) == [.warning])
+    let (s2, e2) = ev.evaluate([cap(94)], state: s1)
+    #expect(e2.isEmpty)
+    let (s3, e3) = ev.evaluate([cap(95)], state: s2)
+    #expect(e3.map(\.severity) == [.critical])
+    let (s4, e4) = ev.evaluate([cap(120)], state: s3)   // spend past the cap stays critical
+    #expect(e4.isEmpty)
+    let (s5, e5) = ev.evaluate([cap(60)], state: s4)    // hysteresis band holds, no downgrade
+    #expect(e5.isEmpty)
+    #expect(s5.level(for: cap(60)) == .critical)
+    let (s6, e6) = ev.evaluate([cap(50)], state: s5)
+    #expect(e6.map(\.severity) == [.recovered])
+    #expect(s6.level(for: cap(50)) == .healthy)
+}
+
+@Test func spendCapRaisedCapRecovers() {
+    let (s1, _) = ev.evaluate([cap(96, of: 100)], state: [:])
+    let (_, e2) = ev.evaluate([cap(96, of: 500)], state: s1)
+    #expect(e2.map(\.severity) == [.recovered])
+}

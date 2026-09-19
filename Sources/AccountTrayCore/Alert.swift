@@ -11,6 +11,10 @@ public struct AlertMetric: Sendable, Equatable {
         case usedPercent(Double, resetAt: Date?)        // 0–100
         case remainingFraction(Double, resetAt: Date?)  // 0–1
         case balance(Decimal)
+        /// Spend against a hard billing cap (OpenAI's enforced `spend_limit`, OpenRouter's monthly
+        /// key cap). Its own ladder, not the window one: crossing the cap stops the key until the
+        /// period rolls over or the cap is raised. `cap` is always > 0.
+        case spendOfCap(spent: Double, cap: Double, currency: String?)
     }
     public let kind: Kind
 
