@@ -44,8 +44,22 @@ if [ -n "${SNAPSHOT_COMMIT:-}" ]; then
   /usr/libexec/PlistBuddy -c "Add :ATSnapshotCommit string $SNAPSHOT_COMMIT" "$APP/Contents/Info.plist"
 fi
 
-# CODESIGN_IDENTITY: "-" (ad-hoc, default, local dev) or a "Developer ID
-# Application: NAME (TEAMID)" identity for notarizable, distributable builds.
+# CODESIGN_IDENTITY: "-" (ad-hoc, default, local dev), or a stable identity —
+# by SHA-1 or by name — such as "Apple Development: NAME (TEAMID)" (snapshots:
+# a code identity that survives updates, so Keychain "Always Allow" sticks) or
+# "Developer ID Application: NAME (TEAMID)" (notarizable releases). Prefer the
+# SHA-1: `security find-identity -v -p codesigning` lists it, and a name matching
+# two certs (an old and a renewed one) is refused as ambiguous.
+# CODESIGN_KEYCHAIN (optional): restrict the identity lookup to this keychain —
+# packaging/with-signing-keychain.sh sets it to its throwaway one. (It narrows
+# the search only; codesign still needs that keychain on the search list.)
 IDENTITY="${CODESIGN_IDENTITY:--}"
-codesign -s "$IDENTITY" --force --options runtime --timestamp "$APP"
+KEYCHAIN_ARGS=()
+[ -n "${CODESIGN_KEYCHAIN:-}" ] && KEYCHAIN_ARGS=(--keychain "$CODESIGN_KEYCHAIN")
+codesign -s "$IDENTITY" ${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"} --force --options runtime --timestamp "$APP"
+codesign --verify --strict "$APP"
+# The designated requirement is the code identity Keychain ACLs and TCC grants
+# are matched against; logging it makes "did the identity change?" a diff of two
+# build logs. Ad-hoc prints a cdhash here, which changes with every build.
+codesign -d -r- "$APP" 2>&1 | grep 'designated =>' || true
 echo "built $APP (v$VER, build $BUILD_ID${SNAPSHOT_COMMIT:+, snapshot $SNAPSHOT_COMMIT}, signed: $IDENTITY)"
