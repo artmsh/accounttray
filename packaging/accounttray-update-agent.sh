@@ -21,7 +21,10 @@ TEMPLATE="$HERE/$LABEL.plist"
 BIN_DIR="$HOME/.local/bin"
 LINK="$BIN_DIR/accounttray-update"
 AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
-LOG_DIR="$HOME/Library/Logs/AccountTray"
+# Not ~/Library/Logs: a disk cleaner swept that tree on 2026-09-20, taking update.log
+# with it (see issue #24). Must stay in step with accounttray-update.sh's own default,
+# which this script never passes explicitly.
+LOG_DIR="$HOME/Library/Application Support/AccountTray"
 DOMAIN="gui/$(id -u)"
 
 install_agent() {
@@ -71,6 +74,10 @@ status_agent() {
     echo "$LABEL is not loaded"
   fi
   [ -L "$LINK" ] && echo "$LINK -> $(readlink "$LINK")"
+  # Name the file even when it is missing: the logs moved out of ~/Library/Logs, and a silent
+  # status would leave a reader tailing the old, swept path (issue #24). A loaded agent that
+  # predates the move still writes update.stderr.log there until install is re-run.
+  echo "log: $LOG_DIR/update.log"
   [ -f "$LOG_DIR/update.log" ] && tail -n 5 "$LOG_DIR/update.log"
   return 0
 }

@@ -5,12 +5,19 @@ import Darwin
 /// fact. The app has no window to report from and leaves no crash log when it is *asked* to quit,
 /// so "it crashed" and "another process sent it a quit" look identical from the outside.
 ///
-/// Appends one line per termination to `~/Library/Logs/AccountTray/quit.log`, naming the sender
-/// when the quit arrived as an Apple event (`keySenderPIDAttr` carries the requesting process).
+/// Appends one line per termination to `~/Library/Application Support/AccountTray/quit.log`,
+/// naming the sender when the quit arrived as an Apple event (`keySenderPIDAttr` carries the
+/// requesting process).
 enum QuitLog {
+    /// Not `~/Library/Logs`: that directory is swept. `~/Library/Logs/AccountTray` was deleted
+    /// and recreated on 2026-09-20 at 15:38 (`btime`), taking a morning's worth of quit lines
+    /// with it, and `~/Library/Logs/CrashReporter` went the same way five minutes later — some
+    /// disk cleaner treats the whole tree as disposable. This log exists to be read days after
+    /// the event it records, so it has to outlive a cleaner run. Application Support via
+    /// `FileManager`, matching `AlertStateStore`, the app's only other on-disk writer.
     static var fileURL: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/AccountTray/quit.log")
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("AccountTray/quit.log")
     }
 
     /// The wording that lands in the log: an external quit names its sender, anything else is
