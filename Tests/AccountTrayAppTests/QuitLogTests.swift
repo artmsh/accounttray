@@ -29,8 +29,18 @@ final class QuitLogTests: XCTestCase {
                        "Apple event from an unidentified sender")
     }
 
+    /// The production path was uncovered when a disk cleaner deleted `~/Library/Logs/AccountTray`
+    /// mid-observation (issue #24), so the only assertion that matters here is where the default
+    /// points. Reads the URL and writes nothing: this target runs against the real $HOME.
+    func testDefaultLogLivesOutsideTheSweptLogsDirectory() {
+        let path = QuitLog.fileURL.path
+        XCTAssertTrue(path.hasSuffix("Library/Application Support/AccountTray/quit.log"), path)
+        XCTAssertFalse(path.contains("Library/Logs"), path)
+    }
+
     func testRecordAppendsWithoutClobbering() throws {
-        // Never the real log: an app-target test must not write into the user's ~/Library/Logs.
+        // Never the real log: an app-target test inherits the real $HOME and must not append to
+        // the user's quit.log.
         let url = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("quitlog-\(UUID().uuidString)/quit.log")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }

@@ -102,7 +102,8 @@ sha256 against the sidecar, unpacks it with `ditto` next to the target, requires
 `codesign --verify --deep --strict` (ad-hoc and stably-signed builds both pass) and the expected
 bundle id and commit, then swaps the bundle in and strips quarantine. Any failure leaves the
 installed app as it was and is retried on the next run. Everything is logged to
-`~/Library/Logs/AccountTray/update.log`.
+`~/Library/Application Support/AccountTray/update.log` (**not** `~/Library/Logs`: a disk
+cleaner swept that directory on 2026-09-20 and took the log with it).
 
 - **Relaunch.** If the replaced build was running, the updater stops exactly the pids whose
   executable is `/Applications/AccountTray.app/Contents/MacOS/AccountTray` and opens the new one.
@@ -122,8 +123,11 @@ installed app as it was and is retried on the next run. Everything is logged to
   `accounttray-update --help` lists the rest. `packaging/test-accounttray-update.sh` runs its
   hermetic tests.
 - **Reading `quit.log`.** An update restart is a SIGTERM, so it shows up in
-  `~/Library/Logs/AccountTray/quit.log` as `killed by SIGTERM` at the same second as a `restarted:`
-  line in `update.log`.
+  `~/Library/Application Support/AccountTray/quit.log` as `killed by SIGTERM` at the same second
+  as a `restarted:` line in `update.log`. Both logs moved out of `~/Library/Logs/AccountTray`
+  because a disk cleaner deletes that tree; an agent installed before the move keeps writing
+  `update.stderr.log` to the old path until `packaging/accounttray-update-agent.sh install` is
+  re-run, which re-renders the plist.
 
 > Versioned releases are **ad-hoc signed** until Developer ID signing is set up; the snapshot
 > channel is signed with a stable Apple Development identity once its secrets are set (see

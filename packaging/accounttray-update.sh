@@ -54,7 +54,7 @@ OPEN="${ACCOUNTTRAY_UPDATE_OPEN:-/usr/bin/open}"
 
 TARGET_DIR="${ACCOUNTTRAY_UPDATE_TARGET_DIR:-/Applications}"
 MANIFEST_URL="${ACCOUNTTRAY_UPDATE_MANIFEST_URL:-$DEFAULT_MANIFEST_URL}"
-LOG_DIR="${ACCOUNTTRAY_UPDATE_LOG_DIR:-$HOME/Library/Logs/AccountTray}"
+LOG_DIR="${ACCOUNTTRAY_UPDATE_LOG_DIR:-$HOME/Library/Application Support/AccountTray}"
 DRY_RUN=0
 FORCE=0
 RELAUNCH=1
@@ -68,7 +68,7 @@ Install the newest AccountTray snapshot into <target-dir>/$APP_NAME.app.
 
   --target-dir DIR    install into DIR instead of /Applications
   --manifest-url URL  read the sidecar from URL (https:// or file://)
-  --log-dir DIR       write update.log into DIR (default ~/Library/Logs/AccountTray)
+  --log-dir DIR       write update.log into DIR (default ~/Library/Application Support/AccountTray)
   --dry-run           download and verify, but do not swap, stop or launch anything
   --force             reinstall even when the installed commit is current
   --no-relaunch       never stop or start the app, even if it was running
