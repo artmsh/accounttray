@@ -61,10 +61,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.updateButton(self.model.glances)
             }
 
+        let pop = NSPopover()
         let menuVC = NSHostingController(
             rootView: MenuView(model: model,
                                onOpenPanel: { [weak self] mode in self?.openSettings(mode: mode) },
-                               onOpenStats: { [weak self] in self?.openStats() })
+                               onOpenStats: { [weak self] in self?.openStats() },
+                               onContentSize: { [weak pop] size in
+                                   // Hop to the next main-loop turn: the report comes out of a
+                                   // SwiftUI update, and resizing the popover inside that pass is
+                                   // a resize driven from within a layout pass (2ddf93b).
+                                   DispatchQueue.main.async {
+                                       guard let pop, pop.contentSize != size else { return }
+                                       pop.contentSize = size
+                                       PopoverSizeLog.log("pop.contentSize <- \(PopoverSizeLog.fmt(size))")
+                                   }
+                               })
         )
         // MenuView already drives its own size via TrayResizer/WindowHeightSetter (needed to grow
         // the popover with account-row content — see 8499b02). Leaving NSHostingController's
@@ -74,8 +85,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // the window' recursion fixed for the Settings window in 2ddf93b, just here on the
         // popover's window instead. Disabling it here removes the second driver.
         menuVC.sizingOptions = []
-        let pop = NSPopover()
         pop.contentViewController = menuVC
+        // …but with automatic sizing off, NSHostingController never publishes a
+        // preferredContentSize either, and nothing else was ever setting pop.contentSize — so
+        // NSPopover had no size of its own and fell back to something far below MenuView's own
+        // floor: #23 measured 250x258 pt against a declared 362x303.5, clipping every row on both
+        // sides. Seed it here, synchronously, with the same number MenuView lays out with, and let
+        // onContentSize keep it current as the account list grows.
+        //
+        // Deliberately NOT also setting menuVC.preferredContentSize: NSPopover derives contentSize
+        // from it, so writing both would be two hints for one frame — the two-drivers mistake this
+        // file already carries two fixes for.
+        //
+        // TrayResizer keeps driving the popover's window (it only gained logging). It is not
+        // redundant on the evidence available: the
+        // popover renders below MenuView's floor in both axes, which means either TrayResizer never
+        // reaches the popover's window or NSPopover overrides it afterwards, and those two branches
+        // cannot be told apart without a live probe (PopoverSizeLog prints both sides). Dropping
+        // the incumbent driver on the theory that the new one supersedes it is what caused
+        // recurrence 3 (fd1a73f).
+        pop.contentSize = MenuView.contentSize()
+        PopoverSizeLog.log("pop.contentSize seeded \(PopoverSizeLog.fmt(pop.contentSize))")
         pop.behavior = .transient
         pop.animates = false
         popover = pop
@@ -147,7 +177,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // — is consumed activating the window instead of being delivered to SwiftUI as a tap.
             NSApp.activate(ignoringOtherApps: true)
             pop.contentViewController?.view.window?.makeKey()
+            logPopoverSize(pop, "after show")
+            // Again once the run loop has settled: NSPopover does its own sizing pass after show(),
+            // and the whole point of this instrumentation is to catch a value being overwritten
+            // between the two.
+            DispatchQueue.main.async { [weak pop] in
+                guard let pop else { return }
+                self.logPopoverSize(pop, "after show (settled)")
+            }
         }
+    }
+
+    /// Everything needed to tell the two candidate causes of #23 apart in a single live run:
+    /// what NSPopover thinks its size is, what the hosting view would size itself to
+    /// (`fittingSize` — with `sizingOptions = []` this is what NSPopover may fall back on), and
+    /// what the popover's window actually ended up with. Silent unless the debug flag is set.
+    private func logPopoverSize(_ pop: NSPopover, _ stage: String) {
+        guard PopoverSizeLog.isEnabled else { return }
+        let view = pop.contentViewController?.view
+        PopoverSizeLog.log("\(stage): pop.contentSize=\(PopoverSizeLog.fmt(pop.contentSize)) "
+            + "fittingSize=\(view.map { PopoverSizeLog.fmt($0.fittingSize) } ?? "n/a") "
+            + "viewFrame=\(view.map { PopoverSizeLog.fmt($0.frame.size) } ?? "n/a") "
+            + "windowContentLayoutRect=\(view?.window.map { PopoverSizeLog.fmt($0.contentLayoutRect.size) } ?? "no window")")
     }
 
     func openSettings(mode: StatusModel.WindowMode) {

@@ -47,9 +47,17 @@ final class AppDelegateCrashTests: XCTestCase {
     /// automatic sizing (as AppDelegate now does for the popover's hosting controller) must not
     /// leave the window at a degenerate (zero/tiny) size — MenuView's own TrayResizer/
     /// WindowHeightSetter pipeline (independent of NSHostingController.sizingOptions) must still
-    /// drive it to a real, content-sized frame. Hosts MenuView directly in a plain window,
-    /// bypassing NSPopover/the status item entirely — `swift test`'s process has no real
-    /// menu-bar/window-server context for NSPopover.show() to size against.
+    /// drive it to a real, content-sized frame.
+    ///
+    /// **This hosts MenuView in a plain NSWindow, so it does NOT cover the NSPopover path that
+    /// #23 actually failed on** — `swift test`'s process has no window-server context, so
+    /// NSPopover.show() no-ops and its content view controller's view never gets a window.
+    /// `testPopoverIsGivenAContentSizeBeforeItIsEverShown` covers the popover's own size; the
+    /// rendered popover can only be confirmed live (wiki: "Verifying the popover live").
+    ///
+    /// The old assertions here were `width > 100` / `height > 100`, which pass at the broken
+    /// 250x258 from #23 — the guard was live through the whole regression and never fired. Pinned
+    /// to the exact declared width and the real floor instead.
     func testMenuViewStillSizesItsWindowWithAutomaticSizingDisabled() throws {
         let model = sandbox.model()
         let vc = NSHostingController(rootView: MenuView(model: model))
@@ -57,12 +65,56 @@ final class AppDelegateCrashTests: XCTestCase {
         let window = NSWindow(contentViewController: vc)
         window.makeKeyAndOrderFront(nil)
 
-        // Let TrayResizer's viewDidMoveToWindow / SwiftUI's first layout + PreferenceKey pass run.
+        // Let TrayResizer's viewDidMoveToWindow / SwiftUI's first layout + measurement pass run.
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
 
-        XCTAssertGreaterThan(window.frame.width, 100, "MenuView's window collapsed to a degenerate width")
-        XCTAssertGreaterThan(window.frame.height, 100, "MenuView's window collapsed to a degenerate height")
+        XCTAssertEqual(window.contentLayoutRect.width, Tray.popWidth, accuracy: 0.5,
+                       "MenuView's window is not at the declared popover width")
+        // Not an exact height: the list height is capped against NSScreen.main, so the exact value
+        // depends on the machine. The floor is what #23 broke through.
+        XCTAssertGreaterThanOrEqual(window.contentLayoutRect.height,
+                                    MenuView.headerHeight + Tray.popMinListHeight,
+                                    "MenuView's window is below its own minimum list height")
 
         window.close()
+    }
+
+    /// #23: the popover rendered ~250x258 pt, below MenuView's own 362x303.5 floor in both axes,
+    /// because `menuVC.sizingOptions = []` (the 2ddf93b crash fix, which must stay) stops
+    /// NSHostingController publishing a preferredContentSize and nothing set `pop.contentSize` —
+    /// NSPopover had no size of its own to honour.
+    ///
+    /// Read after `setupStatusItem()` and without showing anything: `pop.contentSize` is the one
+    /// value in this path that is meaningful in a process with no window server.
+    func testPopoverIsGivenAContentSizeBeforeItIsEverShown() throws {
+        let delegate = sandbox.appDelegate()
+        delegate.applicationDidFinishLaunching(
+            Notification(name: NSApplication.didFinishLaunchingNotification))
+
+        // Same Mirror trick the settings-window test uses: `popover` is private and there is no
+        // reason to widen it just for a test.
+        let popAny = Mirror(reflecting: delegate).children.first { $0.label == "popover" }?.value
+        let pop = try XCTUnwrap(popAny as? NSPopover, "AppDelegate never built a popover")
+
+        assertPopoverSize(pop, "as seeded by setupStatusItem")
+        // And again once the run loop has drained: onContentSize hops through
+        // DispatchQueue.main.async, so the value read above is the seed and this one is whatever
+        // the view's own layout settled on. Both have to clear the floor — asserting only the
+        // first would be asserting a transient.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        assertPopoverSize(pop, "after MenuView reported its own size")
+    }
+
+    /// Deliberately not an equality against `MenuView.contentSize()`: that default is the seed
+    /// (groupsH = popInitialListHeight), while the settled value depends on how tall the account
+    /// list actually measures — with this sandbox's empty model it floors to popMinListHeight.
+    /// The width is exact and the height floor is the thing #23 broke through; both are
+    /// independent of the machine and of when the run loop drains.
+    private func assertPopoverSize(_ pop: NSPopover, _ stage: String) {
+        XCTAssertEqual(pop.contentSize.width, Tray.popWidth, accuracy: 0.5,
+                       "NSPopover is not at the declared popover width \(stage)")
+        XCTAssertGreaterThanOrEqual(pop.contentSize.height,
+                                    MenuView.headerHeight + Tray.popMinListHeight,
+                                    "NSPopover's height is below MenuView's own floor \(stage)")
     }
 }

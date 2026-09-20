@@ -8,7 +8,6 @@ import AccountTrayCore
 // handoff dismisses a menu-bar popover, so add/settings live in a window).
 
 private let ORDER: [ProviderID] = ProviderInfo.displayOrder
-private let kHeaderH: CGFloat = 43.5 // top(9) + button(25) + bottom(9) + divider(0.5)
 
 /// Resizes the hosting window to a target size.
 /// Uses `viewDidMoveToWindow` to catch the first moment `self.window` is non-nil,
@@ -23,10 +22,21 @@ private class TrayResizer: NSView {
         applySize()
     }
     private func applySize() {
-        guard targetSize.height > 0, let window else { return }
+        guard targetSize.height > 0, let window else {
+            PopoverSizeLog.log("TrayResizer.applySize skipped target=\(PopoverSizeLog.fmt(targetSize)) "
+                               + "window=\(window == nil ? "nil" : "present")")
+            return
+        }
         window.contentMinSize = targetSize
         window.contentMaxSize = targetSize
         window.setContentSize(targetSize)
+        // Both sides of the transport, per the diagnosis technique on the "PreferenceKey does not
+        // escape a ScrollView" wiki page. #23 measured the popover at 250x258 against a floor of
+        // 362x303.5, and only the asked-for/achieved pair distinguishes "this driver never ran
+        // against the popover's window" from "it ran and NSPopover overrode it afterwards".
+        PopoverSizeLog.log("TrayResizer.applySize target=\(PopoverSizeLog.fmt(targetSize)) "
+                           + "contentLayoutRect=\(PopoverSizeLog.fmt(window.contentLayoutRect.size)) "
+                           + "frame=\(PopoverSizeLog.fmt(window.frame.size))")
     }
 }
 
@@ -43,15 +53,38 @@ struct MenuView: View {
     @ObservedObject var model: StatusModel
     var onOpenPanel: (StatusModel.WindowMode) -> Void = { _ in }
     var onOpenStats: () -> Void = {}
+    /// Reports the size this view just laid itself out at, so `NSPopover` can be given a size of
+    /// its own (see `AppDelegate.setupStatusItem`). A plain closure, not a notification or a
+    /// shared singleton: the popover is the only listener, and a broadcast channel would be a
+    /// second, untraceable driver over the same frame — which is how every earlier recurrence of
+    /// this bug family started (2ddf93b, fd1a73f).
+    var onContentSize: (CGSize) -> Void = { _ in }
     @Environment(\.colorScheme) private var scheme
     @State private var groupsH: CGFloat = Tray.popInitialListHeight
 
-    var body: some View {
-        let t = Tokens(scheme)
+    /// top(9) + button(25) + bottom(9) + divider(0.5). On the type rather than a file-scope
+    /// `private let`, so the size guard in `AppDelegateCrashTests` can assert against the same
+    /// number the view lays out with instead of a copy of it.
+    static let headerHeight: CGFloat = 43.5
+
+    /// The single place the popover's size is computed. `body` frames itself with it, `TrayResizer`
+    /// drives the hosting window with it, and `AppDelegate` seeds `NSPopover.contentSize` with it.
+    /// #23 was the popover rendering 250x258 because nothing had ever handed `NSPopover` a size at
+    /// all; a second copy of this arithmetic in `AppDelegate` would only hide the next drift.
+    @MainActor
+    static func contentSize(forGroupsHeight groupsH: CGFloat = Tray.popInitialListHeight,
+                            screen: NSScreen? = NSScreen.main) -> CGSize {
         // Cap against the screen height (minus room for the menu bar + a bottom margin) rather than
         // a fixed constant, so more provider rows keep growing the popover instead of scrolling.
-        let screenCap = (NSScreen.main?.visibleFrame.height ?? 900) - kHeaderH - 80
+        let screenCap = (screen?.visibleFrame.height ?? 900) - headerHeight - 80
         let scrollH = min(max(groupsH, Tray.popMinListHeight), screenCap)
+        return CGSize(width: Tray.popWidth, height: headerHeight + scrollH)
+    }
+
+    var body: some View {
+        let t = Tokens(scheme)
+        let size = Self.contentSize(forGroupsHeight: groupsH)
+        let scrollH = size.height - Self.headerHeight
         ZStack {
             VStack(spacing: 0) {
                 header(t)
@@ -75,7 +108,7 @@ struct MenuView: View {
                     onConfirm: { model.confirmSignOut() })
             }
         }
-        .frame(width: Tray.popWidth, height: kHeaderH + scrollH)
+        .frame(width: size.width, height: size.height)
         .fixedSize(horizontal: false, vertical: true)
         .overlay(alignment: .bottom) {
             if let toast = model.toast {
@@ -88,7 +121,19 @@ struct MenuView: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: model.toast)
         .animation(.easeOut(duration: 0.16), value: model.confirmTarget)
         .animation(.easeOut(duration: 0.16), value: model.signOutTarget)
-        .background(WindowHeightSetter(width: Tray.popWidth, height: kHeaderH + scrollH))
+        .background(WindowHeightSetter(width: size.width, height: size.height))
+        // Reported from onAppear/onChange rather than from WindowHeightSetter.updateNSView:
+        // updateNSView runs inside the view hierarchy's update pass, and resizing an NSPopover
+        // from there is a resize driven from within a layout pass — the shape of the recursion
+        // that crashed in 2ddf93b. These fire between passes instead.
+        .onAppear { report(size) }
+        .onChange(of: size) { s in report(s) }
+    }
+
+    private func report(_ size: CGSize) {
+        PopoverSizeLog.log("MenuView computed \(PopoverSizeLog.fmt(size)) "
+                           + "groupsH=\(String(format: "%.1f", groupsH))")
+        onContentSize(size)
     }
 
     // MARK: header / toolbar (prototype ListView ~165-173)
