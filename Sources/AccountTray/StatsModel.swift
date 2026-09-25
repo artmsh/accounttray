@@ -111,6 +111,9 @@ final class StatsModel: ObservableObject {
         rangeStore.save(r.rawValue)
         summary = snapshot?.summary(for: r)
         if case .loaded = state, let summary { state = .loaded(summary) }
+        // The snapshot cannot stand for this range (yesterday's "Today" after midnight): rescan
+        // rather than show the no-logs placeholder.
+        if summary == nil, !isScanning { refresh() }
     }
 
     func refresh() {

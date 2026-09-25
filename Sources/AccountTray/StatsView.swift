@@ -76,7 +76,7 @@ struct StatsView: View {
                     // refreshed, quietly, rather than count files over them.
                     Text(model.isUpdating ? "Updating…" : scanLabel(p))
                         .font(.system(size: 11)).foregroundStyle(t.text3)
-                        .monospacedDigit()
+                        .monospacedDigit().lineLimit(1)
                 }
             } else {
                 Button { model.refresh() } label: {

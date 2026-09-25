@@ -236,7 +236,8 @@ public struct UsageStatsSummary: Sendable, Equatable, Codable {
 /// All four ranges are kept so switching the picker before that scan finishes is instant too.
 ///
 /// A separate file from the per-file scan cache: that one is megabytes of `SessionStat`s that have
-/// to be decoded in full before anything can be summed; this one is a few KB.
+/// to be decoded in full before anything can be summed; this one holds only the roll-ups (plus the
+/// per-run duration and context samples the medians need), a fraction of that size.
 public struct UsageStatsSnapshot: Sendable, Equatable, Codable {
     public static let currentVersion = 1
 
