@@ -11,6 +11,26 @@ enum Fixtures {
                     "utilization":null,"currency":null,"disabled_reason":"org_level_disabled"}}
     """#
 
+    // Claude GET /api/oauth/usage, Max 5x (shape captured 2026-09-25, values synthetic): the
+    // Fable weekly quota exists only as a `weekly_scoped` entry in `limits[]` (#31).
+    static let claudeUsageMax = #"""
+    {"five_hour":{"utilization":42.0,"resets_at":"2026-09-25T17:00:00.027719+00:00","limit_dollars":null},
+     "seven_day":{"utilization":75.0,"resets_at":"2026-09-27T20:00:00.027748+00:00","limit_dollars":null},
+     "seven_day_opus":null,"seven_day_sonnet":null,"seven_day_omelette":null,"tangelo":null,
+     "iguana_necktie":{"utilization":3.0,"resets_at":"2026-10-01T00:00:00+00:00","limit_dollars":50,
+                       "used_dollars":1.5,"remaining_dollars":48.5,"locked_reason":null},
+     "limits":[
+      {"kind":"session","group":"session","percent":42,"severity":"normal",
+       "resets_at":"2026-09-25T17:00:00.027719+00:00","scope":null,"is_active":false},
+      {"kind":"weekly_all","group":"weekly","percent":75,"severity":"warning",
+       "resets_at":"2026-09-27T20:00:00.027748+00:00","scope":null,"is_active":true},
+      {"kind":"weekly_scoped","group":"weekly","percent":19,"severity":"normal",
+       "resets_at":"2026-09-27T20:00:00.027990+00:00",
+       "scope":{"model":{"id":null,"display_name":"Fable"},"surface":null},"is_active":false}],
+     "extra_usage":{"is_enabled":false,"monthly_limit":0,"used_credits":0,"utilization":0,
+                    "currency":"USD","disabled_reason":"out_of_credits"}}
+    """#
+
     // Claude GET /api/oauth/profile (captured shape, ids anonymized)
     static let claudeProfile = #"""
     {"account":{"uuid":"acc-uuid","full_name":"A","display_name":"A","email":"artm.ua@gmail.com",

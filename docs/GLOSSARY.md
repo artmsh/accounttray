@@ -246,7 +246,10 @@ model](#quota-model) has.
 
 `Window { label, usedPercent, resetsAt }`: one rolling quota period. Claude's keys are `five_hour` →
 `"5h"`, `seven_day` → `"7d"`, plus `seven_day_sonnet` / `seven_day_opus`; unknown or codename keys
-are ignored. Codex derives `"5h"`, `"7d"` (weekly), or `"30d"` (monthly, for Free ChatGPT plans) from
+are ignored. Model-scoped quotas that have no key of their own (Fable on Max plans) come from the
+`limits[]` array: each `weekly_scoped` entry naming a model becomes `"7d <model>"`. `session` /
+`weekly_all` there fill in `5h` / `7d` only when the legacy key is missing, and on a label clash the
+legacy key wins. Codex derives `"5h"`, `"7d"` (weekly), or `"30d"` (monthly, for Free ChatGPT plans) from
 the window *length* (`limit_window_seconds` / `window_minutes`); with no length on the wire the slot
 keeps its default label (`primary` → 5h, `secondary` → 7d). `reset_after_seconds` is never used for
 the label — it is time remaining, and a monthly window with ten days left would read as weekly.
