@@ -1,5 +1,6 @@
 {
   # This flake INSTALLS A PREBUILT APP. It does not build AccountTray from source.
+  # (Exception, opt-in and impure: .#accounttray-src — see nix/from-source.nix.)
   #
   # AccountTray is a Swift 6 SwiftUI/AppKit app: Package.swift declares
   # `swift-tools-version: 6.0`, and it imports SwiftUI and AppKit from the macOS

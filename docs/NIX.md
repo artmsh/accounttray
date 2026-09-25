@@ -260,11 +260,11 @@ Two things in the builder are not optional:
 
 - **`swift build --disable-sandbox`** (passed through `SWIFT_BUILD_FLAGS`). SwiftPM wraps manifest
   compilation in its own `sandbox-exec`, and inside a Nix builder that fails with
-  `sandbox-exec: sandbox_apply: Operation not permitted`. This was measured with the daemon
-  running `sandbox = false`.
-- **`/usr/bin` first on `PATH`.** A nixpkgs `codesign` (sigtool) must never shadow Apple's: it
-  supports neither `--options runtime` nor `-d -r-`. `bundle.sh` calls `/usr/bin/codesign` by
-  absolute path for the same reason.
+  `sandbox-exec: sandbox_apply: Operation not permitted`. This was measured with the daemon on
+  macOS's default, `sandbox = false`.
+- **`/usr/bin` first on `PATH`.** A nixpkgs `codesign` (sigtool) must never shadow Apple's. It is
+  a reimplementation, not the tool `bundle.sh` was written and tested against, so `bundle.sh` now
+  calls `/usr/bin/codesign` by absolute path.
 
 ### Signing: ad-hoc, and what that costs
 
@@ -286,7 +286,8 @@ certificate. Nix cannot do this for you:
 security find-identity -v -p codesigning
 
 rm -rf ~/Applications/AccountTray.app
-ditto ~/.nix-profile/Applications/AccountTray.app ~/Applications/AccountTray.app
+ditto ~/.nix-profile/Applications/AccountTray.app ~/Applications/AccountTray.app   # or ./result/...
+chmod -R u+w ~/Applications/AccountTray.app   # store modes are r-x; codesign cannot rewrite them
 codesign --force --deep --options runtime -s "<SHA-1 or 'Apple Development'>" \
   ~/Applications/AccountTray.app
 codesign --verify --deep --strict ~/Applications/AccountTray.app
@@ -295,6 +296,12 @@ codesign -d -r- ~/Applications/AccountTray.app   # designated => … certificate
 
 Caveats:
 
+- The `ditto` + `chmod` pair is required. Store files are mode `r-x`, and `ditto` keeps those modes.
+  Without the `chmod`, `codesign --force` fails with `Permission denied`, and so does the next
+  `rm -rf`. This was measured with an ad-hoc `-s -` re-sign of a real `accounttray-src` output.
+- Use `~/Applications`, not `/Applications`. The snapshot auto-updater
+  (`packaging/accounttray-update.sh`) owns `/Applications/AccountTray.app`. It replaces a bundle
+  there that has no `ATSnapshotCommit` with the next snapshot, and that includes this build.
 - The copy is outside Nix's control. `nix profile upgrade` does not touch it, so redo the copy and
   re-sign after every rebuild.
 - Launch the re-signed copy, not the store one. Do **not** also create the Spotlight symlink from

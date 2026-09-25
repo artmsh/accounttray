@@ -42,8 +42,8 @@ stdenvNoCC.mkDerivation {
     runHook preBuild
 
     # The system toolchain must win over anything stdenv put on PATH — in
-    # particular a nixpkgs `codesign` (sigtool), which knows neither
-    # `--options runtime` nor `-d -r-`. bundle.sh already calls both system
+    # particular a nixpkgs `codesign` (sigtool), a reimplementation bundle.sh
+    # was never tested against. bundle.sh already calls both system
     # tools by absolute path; this also makes `swift` the xcrun shim and gives
     # `#!/usr/bin/env bash` a bash.
     export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
@@ -58,9 +58,10 @@ stdenvNoCC.mkDerivation {
 
     # SwiftPM wraps manifest compilation in its own sandbox-exec, and nesting
     # that inside a Nix builder fails with "sandbox_apply: Operation not
-    # permitted" (measured, daemon sandbox = false). CODESIGN_IDENTITY left
-    # unset -> "-" (ad-hoc); SNAPSHOT_COMMIT left unset -> the bundle presents
-    # as the plain VERSION release, not a snapshot.
+    # permitted" (measured with the daemon on the macOS default, sandbox =
+    # false). CODESIGN_IDENTITY left unset -> "-" (ad-hoc); SNAPSHOT_COMMIT
+    # left unset -> the bundle presents as the plain VERSION release, not a
+    # snapshot.
     SWIFT_BUILD_FLAGS="--disable-sandbox" bash packaging/bundle.sh
 
     runHook postBuild
