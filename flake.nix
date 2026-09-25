@@ -1,5 +1,6 @@
 {
   # This flake INSTALLS A PREBUILT APP. It does not build AccountTray from source.
+  # (Exception, opt-in and impure: .#accounttray-src — see nix/from-source.nix.)
   #
   # AccountTray is a Swift 6 SwiftUI/AppKit app: Package.swift declares
   # `swift-tools-version: 6.0`, and it imports SwiftUI and AppKit from the macOS
@@ -282,6 +283,28 @@
             + "from the `snapshot` pre-release on Forgejo. Run `nix run .#update-snapshot` first: "
             + "nix/snapshot.json ships with a placeholder hash, and the snapshot release only "
             + "exists once .forgejo/workflows/snapshot.yml has run on main.";
+        };
+
+        # Opt-in and IMPURE: built from this tree with the system Xcode, ad-hoc
+        # signed. Never the default and never a check. See nix/from-source.nix.
+        # aarch64-darwin only like everything else here: the nixpkgs pin cannot
+        # evaluate x86_64-darwin at all (see `systems`).
+        accounttray-src = pkgs.callPackage ./nix/from-source.nix {
+          inherit homepage;
+          platforms = systems;
+          version = lib.fileContents ./VERSION;
+          # Only what SwiftPM and bundle.sh read. Tests/ is required: SwiftPM
+          # validates every declared target's directory even for `swift build`.
+          src = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [
+              ./Package.swift
+              ./Sources
+              ./Tests
+              ./packaging
+              ./VERSION
+            ];
+          };
         };
 
         update-snapshot = mkUpdateSnapshot pkgs;

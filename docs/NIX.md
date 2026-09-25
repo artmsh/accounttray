@@ -230,3 +230,84 @@ problem, or a forgotten `dontFixup`. Two checks close that gap:
 
 Neither check runs `codesign` — that would drag `/usr/bin` into a supposedly pure check. Use
 `nix run .#verify-install` for that.
+
+## Building from source: `accounttray-src` (opt-in, impure)
+
+The table at the top still holds for a *pure* build. `packages.aarch64-darwin.accounttray-src`
+gets around those blockers instead of solving them: it builds `AccountTray.app` from the flake's own
+source tree with the **machine's Xcode** (`/usr/bin/swift`, the xcrun shim) and runs
+`packaging/bundle.sh` unchanged, which calls `/usr/libexec/PlistBuddy` and `/usr/bin/codesign` at
+their system paths. Nothing it compiles with is in the store, so the output is built from source
+but **not reproducible**: it depends on whichever Xcode the building machine has selected. It is
+never the default and never a flake check. The derivation lives in `nix/from-source.nix`.
+
+```sh
+nix build .#accounttray-src            # ./result/Applications/AccountTray.app
+nix profile install .#accounttray-src
+```
+
+Requirements on the building machine:
+
+- Xcode with a Swift 6 toolchain and an accepted licence (`xcrun swift --version`).
+- The daemon's `sandbox` setting must be **`relaxed` or `false`**. The derivation sets
+  `__noChroot = true`, which `relaxed` honours for this one derivation; under `sandbox = true` Nix
+  refuses to build it. `--option sandbox relaxed` on the command line only works for a trusted
+  user. Otherwise the daemon prints
+  `ignoring the client-specified setting 'sandbox', because it is a restricted setting and you are not a trusted user`
+  and uses its own value. Set it in `/etc/nix/nix.custom.conf` if you need to.
+- aarch64-darwin only, like every other output. The nixpkgs pin cannot evaluate x86_64-darwin (see
+  above).
+
+Two things in the builder are not optional:
+
+- **`swift build --disable-sandbox`** (passed through `SWIFT_BUILD_FLAGS`). SwiftPM wraps manifest
+  compilation in its own `sandbox-exec`, and inside a Nix builder that fails with
+  `sandbox-exec: sandbox_apply: Operation not permitted`. This was measured with the daemon on
+  macOS's default, `sandbox = false`.
+- **`/usr/bin` first on `PATH`.** A nixpkgs `codesign` (sigtool) must never shadow Apple's. It is
+  a reimplementation, not the tool `bundle.sh` was written and tested against, so `bundle.sh` now
+  calls `/usr/bin/codesign` by absolute path.
+
+### Signing: ad-hoc, and what that costs
+
+The build signs **ad-hoc**. There is no alternative: the builder cannot reach the login keychain
+where the Apple Development identity lives, and the store is read-only once the build finishes.
+The bundle carries no `ATSnapshotCommit`, so it presents as plain release `v<VERSION>`.
+
+The cost is that an ad-hoc designated requirement is the binary's cdhash, which changes on **every
+rebuild**. Keychain treats each rebuild as a new app, so the per-item "allow access" prompts that
+the Apple Development-signed snapshots removed come back
+(wiki: *Keychain prompts on ad-hoc builds*).
+
+To get a stable identity, re-sign **a copy outside the store** with your local Apple Development
+certificate. Nix cannot do this for you:
+
+```sh
+# The identity's SHA-1. A name such as "Apple Development" becomes ambiguous
+# once a renewed certificate sits next to the old one, and codesign refuses it.
+security find-identity -v -p codesigning
+
+rm -rf ~/Applications/AccountTray.app
+ditto ~/.nix-profile/Applications/AccountTray.app ~/Applications/AccountTray.app   # or ./result/...
+chmod -R u+w ~/Applications/AccountTray.app   # store modes are r-x; codesign cannot rewrite them
+codesign --force --deep --options runtime -s "<SHA-1 or 'Apple Development'>" \
+  ~/Applications/AccountTray.app
+codesign --verify --deep --strict ~/Applications/AccountTray.app
+codesign -d -r- ~/Applications/AccountTray.app   # designated => … certificate leaf …, not a cdhash
+```
+
+Caveats:
+
+- The `ditto` + `chmod` pair is required. Store files are mode `r-x`, and `ditto` keeps those modes.
+  Without the `chmod`, `codesign --force` fails with `Permission denied`, and so does the next
+  `rm -rf`. This was measured with an ad-hoc `-s -` re-sign of a real `accounttray-src` output.
+- Use `~/Applications`, not `/Applications`. The snapshot auto-updater
+  (`packaging/accounttray-update.sh`) owns `/Applications/AccountTray.app`. It replaces a bundle
+  there that has no `ATSnapshotCommit` with the next snapshot, and that includes this build.
+- The copy is outside Nix's control. `nix profile upgrade` does not touch it, so redo the copy and
+  re-sign after every rebuild.
+- Launch the re-signed copy, not the store one. Do **not** also create the Spotlight symlink from
+  [Make it visible to Spotlight and Launchpad](#make-it-visible-to-spotlight-and-launchpad), because
+  it would point `~/Applications/AccountTray.app` back at the ad-hoc store bundle.
+- If both copies end up running, they compete for the same Keychain items. Check
+  `pgrep -fl AccountTray` and stop the extra one by pid, never by name.
