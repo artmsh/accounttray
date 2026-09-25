@@ -57,6 +57,22 @@ final class StatsModelPersistenceTests: XCTestCase {
         XCTAssertEqual(sandbox.statsModel(rangeStore: store).range, .all)
     }
 
+    /// #32: after midnight the snapshot's "Today" is yesterday's. Picking Today must rescan
+    /// instead of leaving the window on the no-logs placeholder.
+    func testTodayFromAYesterdaySnapshotStartsARescan() async throws {
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date())!
+        seedSnapshot(now: yesterday)
+        let model = sandbox.statsModel(summaryURL: summaryURL)
+        XCTAssertEqual(model.range, .all)
+        XCTAssertNotNil(model.summary)
+
+        model.select(.today)
+        XCTAssertTrue(model.isScanning, "picking Today on yesterday's snapshot did not rescan")
+        for _ in 0..<300 where model.isScanning { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertFalse(model.isScanning)
+        XCTAssertEqual(model.summary?.range, .today)
+    }
+
     /// The background refresh replaces the persisted numbers and writes its own snapshot back.
     func testRefreshRewritesTheSnapshot() async throws {
         seedSnapshot()

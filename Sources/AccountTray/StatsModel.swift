@@ -122,7 +122,7 @@ final class StatsModel: ObservableObject {
         let flag = CancelFlag()
         cancelFlag = flag
         state = .scanning(nil)
-        let roots = roots, cacheURL = cacheURL, pricingURL = pricingURL
+        let roots = roots, cacheURL = cacheURL, pricingURL = pricingURL, summaryURL = summaryURL
         let report: @Sendable (UsageStatsScanner.Progress) -> Void = { [weak self] p in
             Task { @MainActor in self?.report(p) }
         }
@@ -133,9 +133,12 @@ final class StatsModel: ObservableObject {
                 let r = scanner.scanSessions(isCancelled: { flag.isCancelled }, progress: report)
                 // A cancelled pass is partial; it must not replace good numbers.
                 guard r.completed else { return nil }
-                return UsageStatsSnapshot.build(from: r.sessions, pricing: pricing,
-                                                filesScanned: r.filesScanned,
-                                                reparsedFiles: r.reparsedFiles)
+                let snapshot = UsageStatsSnapshot.build(from: r.sessions, pricing: pricing,
+                                                        filesScanned: r.filesScanned,
+                                                        reparsedFiles: r.reparsedFiles)
+                // Written here, off the main actor; a scan superseded meanwhile writes nothing.
+                if !flag.isCancelled { snapshot.save(to: summaryURL) }
+                return snapshot
             }.value
             guard !Task.isCancelled, !flag.isCancelled, let snapshot else { return }
             self?.apply(snapshot)
@@ -144,8 +147,9 @@ final class StatsModel: ObservableObject {
 
     private func apply(_ s: UsageStatsSnapshot) {
         snapshot = s
-        s.save(to: summaryURL)
-        let summary = s.summary(for: range)
+        // Judged as of the scan, not of now: a scan that straddled midnight still has a "Today"
+        // (the day it was built on), and `select` rescans once that day is over.
+        let summary = s.summary(for: range, now: s.generatedAt)
         self.summary = summary
         if let summary { state = .loaded(summary) } else { state = .idle }
     }
