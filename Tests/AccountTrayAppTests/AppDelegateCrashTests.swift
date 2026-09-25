@@ -174,6 +174,15 @@ final class AppDelegateCrashTests: XCTestCase {
         withExtendedLifetime(delegate) {}
     }
 
+    /// #26: v1's settings window left its frame under "NSWindow Frame settings"; launch drops that
+    /// one key and nothing else.
+    func testLaunchRemovesOnlyTheStaleV1FrameKey() {
+        let delegate = sandbox.appDelegate()
+        XCTAssertEqual(sandbox.removedDefaults, [])
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        XCTAssertEqual(sandbox.removedDefaults, ["NSWindow Frame settings"])
+    }
+
     /// A left click delivered straight to `window`, `inset` in from its content's top-right corner.
     private func click(_ window: NSWindow, atTopTrailingInset inset: CGSize) {
         let r = window.contentLayoutRect

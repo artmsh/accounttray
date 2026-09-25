@@ -45,7 +45,11 @@ final class TestSandbox {
                    cacheURL: nil, pricingURL: nil, summaryURL: summaryURL, rangeStore: rangeStore)
     }
 
+    /// Keys the delegate removed from its defaults — recorded, never applied to real defaults.
+    private(set) var removedDefaults: [String] = []
+
     func appDelegate() -> AppDelegate {
-        AppDelegate(model: model(), statsModel: statsModel())
+        AppDelegate(model: model(), statsModel: statsModel(),
+                    removeDefault: { [weak self] in self?.removedDefaults.append($0) })
     }
 }

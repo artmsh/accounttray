@@ -32,6 +32,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var pendingLinks: [URL] = []
     private var launched = false
 
+    /// Frame key the v1 settings window saved under; nothing reads it any more.
+    static let staleDefaultsKeys = ["NSWindow Frame settings"]
+    /// Deletes one key from the app's defaults. Injected: `UserDefaults(suiteName:)` still writes
+    /// a plist under the real `~/Library/Preferences`, so tests pass a recorder instead.
+    private let removeDefault: (String) -> Void
+
+    /// Unit tests never touch the real defaults domain.
+    static var standardRemoveDefault: (String) -> Void {
+        AppEnv.isHermetic ? { _ in } : { UserDefaults.standard.removeObject(forKey: $0) }
+    }
+
     /// What `NSApplicationDelegateAdaptor` calls in the real app.
     override convenience init() {
         self.init(model: StatusModel(), statsModel: StatsModel())
@@ -40,9 +51,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Tests hand in their own models. `applicationDidFinishLaunching` starts `model` — config load,
     /// vault migration, and a refresh across every provider — so a delegate whose model was swapped
     /// only *after* launch has already run all of that against the real defaults.
-    init(model: StatusModel, statsModel: StatsModel) {
+    init(model: StatusModel, statsModel: StatsModel,
+         removeDefault: @escaping (String) -> Void = AppDelegate.standardRemoveDefault) {
         self.model = model
         self.statsModel = statsModel
+        self.removeDefault = removeDefault
         super.init()
     }
 
@@ -63,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // a signal would append to the user's real quit.log.
         if !AppEnv.isUnitTesting { QuitLog.installSignalHandlers() }
         QuitLog.startWatchingActivations()
+        Self.staleDefaultsKeys.forEach(removeDefault)
         model.start()
         setupStatusItem()
         suppressPlaceholderSettingsWindow()
