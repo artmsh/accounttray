@@ -15,7 +15,9 @@ struct AddAccountPanel: View {
     /// picked, and that selection is this panel's own state.
     var existingAccounts: [Account] = []
     /// Provider to start on instead of Claude — set by an `accounttray://add?provider=` link.
-    var initialProvider: ProviderID? = nil
+    var preset: StatusModel.AddPreset? = nil
+    /// Called once `preset` is applied, so the owner can clear it.
+    var onPresetApplied: () -> Void = {}
 
     @State private var provider: ProviderID = .claude
     @State private var email: String = ""
@@ -105,8 +107,14 @@ struct AddAccountPanel: View {
         }
         .frame(width: Tray.popWidth)
         // onChange too: a second link while the panel is already up does not re-run onAppear.
-        .onAppear { if let p = initialProvider { provider = p } }
-        .onChange(of: initialProvider) { p in if let p { provider = p } }
+        .onAppear { apply(preset) }
+        .onChange(of: preset) { apply($0) }
+    }
+
+    private func apply(_ p: StatusModel.AddPreset?) {
+        guard let p else { return }
+        provider = p.provider
+        onPresetApplied()
     }
 
     /// The email field, with the addresses of existing accounts offered as completions on macOS 15+.

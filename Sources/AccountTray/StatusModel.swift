@@ -16,13 +16,23 @@ final class StatusModel: ObservableObject {
     @Published var signOutTarget: Account?       // pending sign-out confirmation
     @Published var toast: ToastModel?
     @Published var windowMode: WindowMode = .settings   // what the real Window shows
-    @Published var addPreset: ProviderID?        // add panel's starting provider (deep link)
+    @Published var addPreset: AddPreset?         // add panel's starting provider (deep link)
 
     struct ToastModel: Identifiable, Equatable {
         let id = UUID(); let message: String; let icon: String; let color: Color
         static func == (l: ToastModel, r: ToastModel) -> Bool { l.id == r.id }
     }
     enum WindowMode: Equatable { case settings, add }
+    /// A link's provider for the add panel, held until the panel applies it. The nonce makes a
+    /// second link naming the same provider still a change the open panel sees.
+    struct AddPreset: Equatable { let provider: ProviderID; var nonce = UUID() }
+
+    /// Puts the window on the add flow. `preset` comes only from a link; the in-app Add button
+    /// passes none, so a preset a link left unapplied never leaks into a later, unrelated add.
+    func showAddPanel(preset provider: ProviderID? = nil) {
+        addPreset = provider.map { AddPreset(provider: $0) }
+        windowMode = .add
+    }
 
     @Published var notifAuthStatus: NotifAuthStatus = .notRequested
 

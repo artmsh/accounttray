@@ -33,10 +33,11 @@ struct AddAccountFlow: View {
         Group {
             switch step {
             case .pick:
-                AddAccountPanel(onBack: { model.windowMode = .settings },
+                AddAccountPanel(onBack: { model.addPreset = nil; model.windowMode = .settings },
                                 onContinue: handleContinue,
                                 existingAccounts: model.config.accounts,
-                                initialProvider: model.addPreset)
+                                preset: model.addPreset,
+                                onPresetApplied: { model.addPreset = nil })
             case .apiKey:
                 apiKeyPanel
             case .claudePaste:
@@ -47,6 +48,9 @@ struct AddAccountFlow: View {
             }
         }
         .frame(width: Tray.popWidth)
+        // A link while the flow is mid-sign-in starts over on the picker, which then applies the
+        // preset as it appears. Only the panel clears it: this view never sees it applied.
+        .onChange(of: model.addPreset) { p in if p != nil, step != .pick { reset() } }
     }
 
     // MARK: routing
@@ -153,6 +157,7 @@ struct AddAccountFlow: View {
         model.addAccount(Account(provider: provider, email: addedEmail))
         model.flash("Connected \(addedEmail)", icon: "checkmark", color: .green)
         reset()
+        model.addPreset = nil
         model.windowMode = .settings
     }
 

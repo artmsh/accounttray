@@ -363,8 +363,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// `provider` preselects the add panel's provider; only a deep link passes one.
     func openSettings(mode: StatusModel.WindowMode, provider: ProviderID? = nil) {
-        model.addPreset = provider
-        model.windowMode = mode
+        switch mode {
+        case .add:      model.showAddPanel(preset: provider)
+        case .settings: model.addPreset = nil; model.windowMode = .settings
+        }
         NSApp.setActivationPolicy(.regular)
         if settingsController == nil {
             // Done goes through performClose, like the red button, so windowWillClose restores the

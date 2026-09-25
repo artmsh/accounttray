@@ -52,7 +52,7 @@ struct SettingsView: View {
                     } else {
                         ForEach(model.config.accounts, id: \.self) { accountRow($0, t) }
                     }
-                    Button { model.windowMode = .add } label: {
+                    Button { model.showAddPanel() } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "plus")
                             Text("Add account…")
