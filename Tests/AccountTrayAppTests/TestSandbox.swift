@@ -48,8 +48,12 @@ final class TestSandbox {
     /// Keys the delegate removed from its defaults — recorded, never applied to real defaults.
     private(set) var removedDefaults: [String] = []
 
+    /// The snapshot updater's log, as the delegate reads it; absent until a test writes it.
+    var updateLogURL: URL { root.appendingPathComponent("update.log") }
+
     func appDelegate() -> AppDelegate {
         AppDelegate(model: model(), statsModel: statsModel(),
-                    removeDefault: { [weak self] in self?.removedDefaults.append($0) })
+                    removeDefault: { [weak self] in self?.removedDefaults.append($0) },
+                    updateLogURL: updateLogURL)
     }
 }

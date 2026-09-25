@@ -101,13 +101,16 @@ check "fresh install lands the snapshot"          '[ "$(installed)" = aaaa111 ]'
 check "fresh install does not launch"             '[ ! -e "$OPENED" ]'
 check "fresh install leaves no staging dir"       '[ "$(leftovers)" = 0 ]'
 
-# 2. same commit again: a silent no-op
+# 2. same commit again: a no-op that still leaves one terse ok line (#36)
 before="$(wc -l < "$LOGS/update.log")"
 run good
 check "current run exits 0"                       '[ $RC = 0 ]'
-check "current run writes no log line"            '[ "$(wc -l < "$LOGS/update.log")" = "$before" ]'
+check "current run writes exactly one log line"   '[ "$(wc -l < "$LOGS/update.log")" -eq $((before + 1)) ]'
+check "current run logs a terse ok line"          'tail -n 1 "$LOGS/update.log" | grep -Eq "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8} \[[0-9]+\] ok: already current aaaa111$"'
+before="$(wc -l < "$LOGS/update.log")"
 run good -v
 check "current run logs with -v"                  'grep -q "current: .* aaaa111" "$T/out"'
+check "-v logs the full line after the ok line"   '[ "$(wc -l < "$LOGS/update.log")" -eq $((before + 2)) ] && grep -q "ok: already current aaaa111" "$T/out"'
 
 # 3. dry-run of a real update: verifies, changes nothing
 run newer --dry-run

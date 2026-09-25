@@ -116,6 +116,15 @@ enum AppEnv {
         }
     }
 
+    /// The snapshot updater's log, read for `UpdateLogHealth`. Nothing in the app writes it, but a
+    /// test must still not see the real machine's updater state.
+    static var updateLogURL: URL {
+        if isUnitTesting { return unitTestRoot.appendingPathComponent("update.log") }
+        return isUITesting
+            ? FileManager.default.temporaryDirectory.appendingPathComponent("accounttray-uitest-update.log")
+            : UpdateLogHealth.defaultURL
+    }
+
     static var configURL: URL {
         if isUnitTesting { return unitTestRoot.appendingPathComponent("config.json") }
         return isUITesting
