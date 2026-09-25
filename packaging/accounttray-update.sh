@@ -6,7 +6,7 @@
 # installs it), or by hand. One run:
 #
 #   1. fetch snapshot.json; if its shortCommit equals the installed bundle's
-#      ATSnapshotCommit, exit 0 without touching anything (the common case);
+#      ATSnapshotCommit, log one terse "ok" line and exit 0 (the common case);
 #   2. download the zip, check its sha256 against the sidecar, `ditto -x -k` it
 #      into a staging dir next to the target, and `codesign --verify` the result;
 #   3. swap: installed bundle aside, new bundle in (two renames in one
@@ -72,7 +72,7 @@ Install the newest AccountTray snapshot into <target-dir>/$APP_NAME.app.
   --dry-run           download and verify, but do not swap, stop or launch anything
   --force             reinstall even when the installed commit is current
   --no-relaunch       never stop or start the app, even if it was running
-  -v, --verbose       also log the no-op "already current" runs
+  -v, --verbose       log the no-op "already current" runs in full, not as a terse "ok" line
   -h, --help          this text
 
 Environment: ACCOUNTTRAY_UPDATE_TARGET_DIR, _MANIFEST_URL, _LOG_DIR mirror the
@@ -209,7 +209,14 @@ if [ -d "$TARGET" ]; then
 fi
 
 if [ -n "$INSTALLED" ] && [ "$INSTALLED" = "$SHORT" ] && [ "$FORCE" = 0 ]; then
-  [ "$VERBOSE" = 1 ] && log "current: $TARGET is snapshot $SHORT ($VERSION)"
+  # Always one line, so update.log ends in a success after a good run: the app reads the
+  # tail of this log and flags the updater as stalled after three FAILED runs in a row
+  # (UpdateLogHealth, #36). A silent no-op would leave that mark up until the next install.
+  if [ "$VERBOSE" = 1 ]; then
+    log "current: $TARGET is snapshot $SHORT ($VERSION)"
+  else
+    log "ok: already current $SHORT"
+  fi
   exit 0
 fi
 

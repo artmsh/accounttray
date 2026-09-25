@@ -42,7 +42,10 @@ final class TestSandbox {
                    cacheURL: nil, pricingURL: nil)
     }
 
+    /// The snapshot updater's log, as the delegate reads it; absent until a test writes it.
+    var updateLogURL: URL { root.appendingPathComponent("update.log") }
+
     func appDelegate() -> AppDelegate {
-        AppDelegate(model: model(), statsModel: statsModel())
+        AppDelegate(model: model(), statsModel: statsModel(), updateLogURL: updateLogURL)
     }
 }

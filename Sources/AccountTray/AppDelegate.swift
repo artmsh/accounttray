@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settingsController: NSWindowController?
     private var statsController: NSWindowController?
     private var glanceCancellable: AnyCancellable?
+    /// The snapshot updater's `update.log`; injected so tests read a fixture, not the real home.
+    private let updateLogURL: URL
 
     /// What `NSApplicationDelegateAdaptor` calls in the real app.
     override convenience init() {
@@ -23,9 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Tests hand in their own models. `applicationDidFinishLaunching` starts `model` — config load,
     /// vault migration, and a refresh across every provider — so a delegate whose model was swapped
     /// only *after* launch has already run all of that against the real defaults.
-    init(model: StatusModel, statsModel: StatsModel) {
+    init(model: StatusModel, statsModel: StatsModel, updateLogURL: URL = AppEnv.updateLogURL) {
         self.model = model
         self.statsModel = statsModel
+        self.updateLogURL = updateLogURL
         super.init()
     }
 
@@ -118,6 +121,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let button = statusItem?.button else { return }
         button.attributedTitle = NSAttributedString(string: "")
         button.imagePosition = .imageOnly
+        // A stalled snapshot updater (#36) rides along in the tooltip only: it fails closed, and a
+        // transient Forgejo outage is not worth a notification. One ≤16 KB tail read per refresh.
+        let updates = UpdateLogHealth.read(updateLogURL).summary
         let rows = glances.compactMap { g in
             StatusBarGlyph.Mark.of(g.provider).map {
                 StatusBarGlyph.Row(mark: $0, segments: g.segments)
@@ -125,7 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         guard !rows.isEmpty else {
             button.image = gaugeImage()
-            button.toolTip = nil
+            button.toolTip = Self.toolTip(reading: nil, updates: updates)
             button.setAccessibilityLabel("AccountTray")
             return
         }
@@ -135,8 +141,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let reading = glances
             .map { "\(ProviderInfo.of($0.provider).name) \($0.text)" }
             .joined(separator: " · ")
-        button.toolTip = reading
+        button.toolTip = Self.toolTip(reading: reading, updates: updates)
         button.setAccessibilityLabel(reading)
+    }
+
+    /// The glance reading, then the updater line on a line of its own when there is one.
+    static func toolTip(reading: String?, updates: String?) -> String? {
+        let lines = [reading, updates].compactMap { $0 }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    /// Test seam: the status button's current tooltip, after a fresh `updateButton`.
+    func refreshedStatusToolTip() -> String? {
+        updateButton(model.glances)
+        return statusItem?.button?.toolTip
     }
 
     private func gaugeImage() -> NSImage {
