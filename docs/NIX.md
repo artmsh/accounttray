@@ -8,7 +8,9 @@
 
 The derivation downloads the `AccountTray-<tag>.zip` that the `mac` Forgejo runner already built,
 unpacks it, and drops `AccountTray.app` into `$out/Applications`. The binary inside is exactly the
-one on the release page: **ad-hoc signed**, not Developer ID signed.
+one on the release page. Neither channel is Developer ID signed or notarized: versioned releases
+(`packages.default`) are **ad-hoc signed**, and snapshots (`accounttray-snapshot`) carry a stable
+**Apple Development** signature (see `docs/DISTRIBUTION.md`).
 
 Building from source in a Nix derivation was evaluated and rejected, for reasons that are not going
 to change soon:
@@ -116,7 +118,7 @@ home-manager users can set `targets.darwin.linkApps` instead.
 
 ### The Gatekeeper upside
 
-Files in `/nix/store` carry no `com.apple.quarantine` extended attribute, so the ad-hoc-signed app
+Files in `/nix/store` carry no `com.apple.quarantine` extended attribute, so the un-notarized app
 launches from a Nix install **without** the "unidentified developer" wall that the same `.zip`
 hits when a browser downloads it. That matters while Developer ID signing is shelved
 (see `docs/DISTRIBUTION.md`).
@@ -209,7 +211,7 @@ file added: .../Contents/Resources/._AppIcon.icns
 verified by hand on v4 (fails before, `valid on disk` after).
 
 **3. `dontFixup = true`.** The darwin fixup phase runs `strip` and the auto-signing hook; either one
-invalidates the ad-hoc signature and the app is refused at launch as "damaged". `dontStrip` alone is
+invalidates the code signature and the app is refused at launch as "damaged". `dontStrip` alone is
 not enough — the signing hook still runs.
 
 ## What `nix flake check` covers

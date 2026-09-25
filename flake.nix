@@ -10,11 +10,12 @@
   # would mean reaching outside the store at absolute system paths — impure,
   # unreproducible, and broken the moment sandboxing is on.
   #
-  # So the derivations below unpack the ad-hoc-signed AccountTray.app that the
-  # `mac` Forgejo runner already built and published, and the devShell carries
+  # So the derivations below unpack the AccountTray.app that the
+  # `mac` Forgejo runner already built and signed (releases ad-hoc, snapshots
+  # Apple Development) and published, and the devShell carries
   # the *auxiliary* tooling only: `swift build`, `swift test` and
   # ./packaging/bundle.sh run against the machine's own Xcode, not against Nix.
-  description = "AccountTray — macOS menu-bar quota cockpit (installs the prebuilt, ad-hoc-signed release app; does not build from source)";
+  description = "AccountTray — macOS menu-bar quota cockpit (installs the prebuilt, un-notarized release or snapshot app; does not build from source)";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
@@ -130,7 +131,7 @@
           '';
 
           # Non-negotiable. The darwin fixup phase runs `strip` and the
-          # auto-signing hook; either one invalidates the ad-hoc signature the
+          # auto-signing hook; either one invalidates the code signature the
           # release was packaged with, and the resulting launch failure
           # ("damaged", killed by taskgated) looks nothing like its cause.
           # `dontStrip` alone is not enough — the signing hook still runs.
@@ -277,7 +278,7 @@
           pname = "accounttray-snapshot";
           pin = snapshotPin;
           description =
-            "AccountTray rolling snapshot (${snapshotPin.version}) — prebuilt, ad-hoc-signed app "
+            "AccountTray rolling snapshot (${snapshotPin.version}) — prebuilt, Apple Development-signed app "
             + "from the `snapshot` pre-release on Forgejo. Run `nix run .#update-snapshot` first: "
             + "nix/snapshot.json ships with a placeholder hash, and the snapshot release only "
             + "exists once .forgejo/workflows/snapshot.yml has run on main.";
