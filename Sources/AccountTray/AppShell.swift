@@ -10,10 +10,12 @@ import AccountTrayCore
 /// menu-bar-app activation policy (restored to .accessory when the window closes).
 struct WindowPanel: View {
     @ObservedObject var model: StatusModel
+    /// Settings' Done. The owner closes its window through AppKit so `windowWillClose` runs.
+    var onDone: () -> Void = {}
     var body: some View {
         Group {
             switch model.windowMode {
-            case .settings: SettingsView(model: model)
+            case .settings: SettingsView(model: model, onDone: onDone)
             case .add:      AddAccountFlow(model: model)
             }
         }

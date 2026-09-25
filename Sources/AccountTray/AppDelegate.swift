@@ -14,6 +14,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settingsController: NSWindowController?
     private var statsController: NSWindowController?
     private var glanceCancellable: AnyCancellable?
+    private var placeholderObservers: [NSObjectProtocol] = []
+
+    /// SwiftUI's window identifier for `AccountTrayApp`'s placeholder `Settings { EmptyView() }`
+    /// scene (the key it saves the frame under is "NSWindow Frame com_apple_SwiftUI_Settings_window").
+    static let placeholderSettingsWindowID = "com_apple_SwiftUI_Settings_window"
 
     /// What `NSApplicationDelegateAdaptor` calls in the real app.
     override convenience init() {
@@ -36,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         QuitLog.startWatchingActivations()
         model.start()
         setupStatusItem()
+        suppressPlaceholderSettingsWindow()
         // QA seam: bring up the usage window without the menu-bar dance, so the real app (not
         // just unit tests) can be exercised on the surface where AppKit sizing bugs show up.
         if CommandLine.arguments.contains("--open-stats") { openStats() }
@@ -44,6 +50,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // Defensive: this is an accessory/LSUIElement app that must stay resident via the status item
     // even with no windows open, so closing Settings must never be able to quit it.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// A reopen (a second `open`, a Finder/Launchpad click, a login-item relaunch racing the
+    /// running instance) otherwise falls through to SwiftUI, which shows the app's only scene: the
+    /// empty 900x450 placeholder Settings window (#26). There is nothing to reopen but the popover.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        Self.closePlaceholderSettingsWindows()
+        if let pop = popover, !pop.isShown, let button = statusItem?.button { togglePopover(button) }
+        return false
+    }
+
+    /// The placeholder scene exists only so the `App` has a body; it must never be on screen. The
+    /// scene modifiers that would say so (`restorationBehavior`, `defaultLaunchBehavior`) need
+    /// macOS 15 and the target is 13, so any path that still surfaces it — reopen, restoration,
+    /// a stray ⌘, — is caught here when the window comes on screen or takes key.
+    private func suppressPlaceholderSettingsWindow() {
+        Self.closePlaceholderSettingsWindows()
+        let names = [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification,
+                     NSWindow.didChangeOcclusionStateNotification]
+        placeholderObservers = names.map { name in
+            // Re-scans NSApp.windows rather than acting on `note.object`: the notification is not
+            // Sendable, and the scan is a handful of windows.
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { Self.closePlaceholderSettingsWindows() }
+            }
+        }
+    }
+
+    private static func closePlaceholderSettingsWindows() {
+        NSApp.windows.filter { isPlaceholderSettingsWindow($0) && $0.isVisible }.forEach { $0.close() }
+    }
+
+    static func isPlaceholderSettingsWindow(_ w: NSWindow) -> Bool {
+        w.identifier?.rawValue == placeholderSettingsWindowID
+    }
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -205,7 +245,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.windowMode = mode
         NSApp.setActivationPolicy(.regular)
         if settingsController == nil {
-            let vc = NSHostingController(rootView: WindowPanel(model: model))
+            // Done goes through performClose, like the red button, so windowWillClose restores the
+            // accessory policy. SwiftUI's dismiss() is a no-op in an AppKit window (#33).
+            let vc = NSHostingController(rootView: WindowPanel(
+                model: model,
+                onDone: { [weak self] in self?.settingsController?.window?.performClose(nil) }))
             let window = NSWindow(contentViewController: vc)
             window.title = "AccountTray Settings"
             window.styleMask = [.titled, .closable]
