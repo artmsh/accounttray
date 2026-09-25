@@ -16,6 +16,7 @@ final class StatusModel: ObservableObject {
     @Published var signOutTarget: Account?       // pending sign-out confirmation
     @Published var toast: ToastModel?
     @Published var windowMode: WindowMode = .settings   // what the real Window shows
+    @Published var addPreset: ProviderID?        // add panel's starting provider (deep link)
 
     struct ToastModel: Identifiable, Equatable {
         let id = UUID(); let message: String; let icon: String; let color: Color

@@ -14,6 +14,8 @@ struct AddAccountPanel: View {
     /// Accounts rather than a ready-made `[String]`: which addresses to hide depends on the provider
     /// picked, and that selection is this panel's own state.
     var existingAccounts: [Account] = []
+    /// Provider to start on instead of Claude — set by an `accounttray://add?provider=` link.
+    var initialProvider: ProviderID? = nil
 
     @State private var provider: ProviderID = .claude
     @State private var email: String = ""
@@ -102,6 +104,9 @@ struct AddAccountPanel: View {
             .padding(.bottom, 15)
         }
         .frame(width: Tray.popWidth)
+        // onChange too: a second link while the panel is already up does not re-run onAppear.
+        .onAppear { if let p = initialProvider { provider = p } }
+        .onChange(of: initialProvider) { p in if let p { provider = p } }
     }
 
     /// The email field, with the addresses of existing accounts offered as completions on macOS 15+.

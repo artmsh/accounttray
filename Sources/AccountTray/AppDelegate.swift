@@ -14,6 +14,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settingsController: NSWindowController?
     private var statsController: NSWindowController?
     private var glanceCancellable: AnyCancellable?
+    /// Links that arrived before `applicationDidFinishLaunching` built the status item — a cold
+    /// launch by URL delivers the URL first. Replayed once there is a popover to show.
+    private var pendingLinks: [URL] = []
+    private var launched = false
 
     /// What `NSApplicationDelegateAdaptor` calls in the real app.
     override convenience init() {
@@ -29,6 +33,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         super.init()
     }
 
+    /// Registered here, not in `applicationDidFinishLaunching`: when a URL is what launches the
+    /// app, its Get URL event is dispatched between the two, and a handler installed later misses
+    /// it. Only `kInternetEventClass/kAEGetURL` is claimed — the quit event stays AppKit's, which
+    /// is what lets `applicationShouldTerminate` read it as the current event for the quit log.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSAppleEventManager.shared().setEventHandler(
+            self, andSelector: #selector(handleGetURL(_:withReplyEvent:)),
+            forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Ignoring SIGINT/SIGTERM in a test process would leave `swift test` un-interruptible, and
         // a signal would append to the user's real quit.log.
@@ -39,6 +53,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // QA seam: bring up the usage window without the menu-bar dance, so the real app (not
         // just unit tests) can be exercised on the surface where AppKit sizing bugs show up.
         if CommandLine.arguments.contains("--open-stats") { openStats() }
+        launched = true
+        let queued = pendingLinks
+        pendingLinks = []
+        // Next turn: the fresh status button has no on-screen frame yet to anchor a popover to.
+        if !queued.isEmpty { DispatchQueue.main.async { queued.forEach(self.open) } }
+    }
+
+    // MARK: - accounttray:// links (#34)
+
+    @objc private func handleGetURL(_ event: NSAppleEventDescriptor,
+                                    withReplyEvent reply: NSAppleEventDescriptor) {
+        guard let s = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
+              let url = URL(string: s) else {
+            NSLog("AccountTray: ignoring Get URL event without a usable URL")
+            return
+        }
+        if launched { open(url) } else { pendingLinks.append(url) }
+    }
+
+    /// Routes one link. Anything that does not parse is logged and dropped — a link comes from
+    /// outside the app, so there is no one to show an error to but the log.
+    func open(_ url: URL) {
+        let link: DeepLink
+        do { link = try DeepLink.parse(url) } catch {
+            NSLog("AccountTray: ignoring %@: %@", url.absoluteString, String(describing: error))
+            return
+        }
+        switch link {
+        case .popover:
+            togglePopover(nil)
+        case .refresh:
+            model.refreshAndToast()
+        case .stats(let rescan):
+            openStats()
+            // openStats already started a first scan if none had run; a rescan on top of that
+            // would just cancel and restart it.
+            if rescan, !statsModel.isScanning { statsModel.refresh() }
+        case .settings:
+            openSettings(mode: .settings)
+        case .add(let provider):
+            openSettings(mode: .add, provider: provider)
+        case .switchAccount(let provider, let email):
+            // Never a silent swap: stage the same confirmation "Use" raises, and put the popover
+            // up so it can be answered. What cannot be staged is said in a toast there instead.
+            guard let target = DeepLink.account(provider: provider, email: email,
+                                                in: model.config.accounts) else {
+                NSLog("AccountTray: switch link names no configured account %@:%@",
+                      provider.rawValue, email)
+                model.flash("No \(ProviderInfo.of(provider).name) account \(email)",
+                            icon: "xmark", color: .red)
+                showPopover()
+                return
+            }
+            if model.isActive(target) {
+                model.flash("\(target.email) is already active")
+            } else if !model.canSwitch(target) {
+                model.flash("\(ProviderInfo.of(provider).name) accounts cannot be switched",
+                            icon: "xmark", color: .red)
+            } else {
+                model.requestSwitch(target)
+            }
+            showPopover()
+        }
+    }
+
+    /// Shows the popover without the toggle's close half: a link asking to show something must
+    /// not hide it because it happened to be up already.
+    private func showPopover() {
+        guard let pop = popover, !pop.isShown else { return }
+        togglePopover(nil)
     }
 
     // Defensive: this is an accessory/LSUIElement app that must stay resident via the status item
@@ -166,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return img
     }
 
-    @objc private func togglePopover(_ sender: NSStatusBarButton) {
+    @objc private func togglePopover(_ sender: NSStatusBarButton?) {
         guard let pop = popover, let button = statusItem?.button else { return }
         if pop.isShown {
             pop.performClose(sender)
@@ -201,7 +285,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             + "windowContentLayoutRect=\(view?.window.map { PopoverSizeLog.fmt($0.contentLayoutRect.size) } ?? "no window")")
     }
 
-    func openSettings(mode: StatusModel.WindowMode) {
+    /// `provider` preselects the add panel's provider; only a deep link passes one.
+    func openSettings(mode: StatusModel.WindowMode, provider: ProviderID? = nil) {
+        model.addPreset = provider
         model.windowMode = mode
         NSApp.setActivationPolicy(.regular)
         if settingsController == nil {
