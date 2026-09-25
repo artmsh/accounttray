@@ -283,6 +283,28 @@
             + "exists once .forgejo/workflows/snapshot.yml has run on main.";
         };
 
+        # Opt-in and IMPURE: built from this tree with the system Xcode, ad-hoc
+        # signed. Never the default and never a check. See nix/from-source.nix.
+        # aarch64-darwin only like everything else here: the nixpkgs pin cannot
+        # evaluate x86_64-darwin at all (see `systems`).
+        accounttray-src = pkgs.callPackage ./nix/from-source.nix {
+          inherit homepage;
+          platforms = systems;
+          version = lib.fileContents ./VERSION;
+          # Only what SwiftPM and bundle.sh read. Tests/ is required: SwiftPM
+          # validates every declared target's directory even for `swift build`.
+          src = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [
+              ./Package.swift
+              ./Sources
+              ./Tests
+              ./packaging
+              ./VERSION
+            ];
+          };
+        };
+
         update-snapshot = mkUpdateSnapshot pkgs;
         verify-install = mkVerifyInstall pkgs default;
       });

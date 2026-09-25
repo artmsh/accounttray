@@ -25,7 +25,12 @@ case "$BUILD_ID" in
     echo "BUILD_ID must be period-separated integers (got '$BUILD_ID')" >&2; exit 1 ;;
 esac
 
-swift build -c release
+# SWIFT_BUILD_FLAGS (optional, word-split): extra `swift build` flags. The Nix
+# from-source build passes --disable-sandbox, because SwiftPM's own sandbox-exec
+# around manifest compilation fails inside a Nix builder ("sandbox_apply:
+# Operation not permitted"). Empty everywhere else.
+# shellcheck disable=SC2086
+swift build -c release ${SWIFT_BUILD_FLAGS:-}
 APP="AccountTray.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -56,10 +61,10 @@ fi
 IDENTITY="${CODESIGN_IDENTITY:--}"
 KEYCHAIN_ARGS=()
 [ -n "${CODESIGN_KEYCHAIN:-}" ] && KEYCHAIN_ARGS=(--keychain "$CODESIGN_KEYCHAIN")
-codesign -s "$IDENTITY" ${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"} --force --options runtime --timestamp "$APP"
-codesign --verify --strict "$APP"
+/usr/bin/codesign -s "$IDENTITY" ${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"} --force --options runtime --timestamp "$APP"
+/usr/bin/codesign --verify --strict "$APP"
 # The designated requirement is the code identity Keychain ACLs and TCC grants
 # are matched against; logging it makes "did the identity change?" a diff of two
 # build logs. Ad-hoc prints a cdhash here, which changes with every build.
-codesign -d -r- "$APP" 2>&1 | grep 'designated =>' || true
+/usr/bin/codesign -d -r- "$APP" 2>&1 | grep 'designated =>' || true
 echo "built $APP (v$VER, build $BUILD_ID${SNAPSHOT_COMMIT:+, snapshot $SNAPSHOT_COMMIT}, signed: $IDENTITY)"
