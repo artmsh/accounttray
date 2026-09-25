@@ -361,6 +361,124 @@ private func agEvent(model: String, input: UInt64, output: UInt64, cached: UInt6
     #expect(s.since == base)
 }
 
+// MARK: - Ranges
+
+private var utc: Calendar {
+    var c = Calendar(identifier: .gregorian)
+    c.timeZone = TimeZone(identifier: "UTC")!
+    return c
+}
+
+/// 2026-09-25 15:00:00 UTC.
+private let rangeNow = Date(timeIntervalSince1970: 1_790_348_400)
+
+private func session(_ cli: AgentCLI, _ id: String, start: Date, hours: Double = 1,
+                     input: Int64) -> SessionStat {
+    SessionStat(cli: cli, id: id, start: start, end: start.addingTimeInterval(hours * 3600),
+                tokens: TokenTotals(input: input), byModel: ["claude-opus-5": TokenTotals(input: input)])
+}
+
+@Test func rangeBoundsAreCalendarDaysIncludingToday() throws {
+    let midnight = utc.startOfDay(for: rangeNow)
+    #expect(midnight == Date(timeIntervalSince1970: 1_790_294_400))
+    #expect(UsageStatsRange.today.lowerBound(now: rangeNow, calendar: utc) == midnight)
+    #expect(UsageStatsRange.week.lowerBound(now: rangeNow, calendar: utc)
+            == midnight.addingTimeInterval(-6 * 86_400))
+    #expect(UsageStatsRange.month.lowerBound(now: rangeNow, calendar: utc)
+            == midnight.addingTimeInterval(-29 * 86_400))
+    #expect(UsageStatsRange.all.lowerBound(now: rangeNow, calendar: utc) == nil)
+}
+
+@Test func rangeFiltersEveryTotalByStartDate() throws {
+    let midnight = utc.startOfDay(for: rangeNow)
+    let sessions = [
+        session(.claudeCode, "today", start: midnight.addingTimeInterval(3600), input: 1),
+        // Started 1 s before today and ran on into it: per-session attribution puts it wholly
+        // in yesterday, so it is out of Today.
+        session(.claudeCode, "overnight", start: midnight.addingTimeInterval(-1), hours: 10, input: 10),
+        session(.codex, "5d", start: midnight.addingTimeInterval(-5 * 86_400), input: 100),
+        session(.codex, "20d", start: midnight.addingTimeInterval(-20 * 86_400), input: 1000),
+        session(.claudeCode, "60d", start: midnight.addingTimeInterval(-60 * 86_400), input: 10_000),
+    ]
+    func build(_ r: UsageStatsRange) -> UsageStatsSummary {
+        UsageStatsSummary.build(from: sessions, pricing: PricingTable(), filesScanned: 5,
+                                now: rangeNow, range: r, calendar: utc)
+    }
+
+    let today = build(.today)
+    #expect(today.range == .today)
+    #expect(today.total.tokens.input == 1)
+    #expect(today.total.sessions == 1)
+    #expect(today.perCLI.map(\.cli) == [.claudeCode])      // per-CLI cards filtered too
+    #expect(today.since == midnight.addingTimeInterval(3600))
+    #expect(today.filesScanned == 5)                        // scan facts are not range-scoped
+
+    let week = build(.week)
+    #expect(week.total.tokens.input == 111)
+    #expect(week.perCLI.first { $0.cli == .codex }?.tokens.input == 100)
+    #expect(week.perCLI.first { $0.cli == .claudeCode }?.sessions == 2)
+
+    #expect(build(.month).total.tokens.input == 1111)
+
+    let all = build(.all)
+    #expect(all.total.tokens.input == 11_111)
+    #expect(all.since == midnight.addingTimeInterval(-60 * 86_400))
+    // `.all` is the legacy, unfiltered build.
+    #expect(all == UsageStatsSummary.build(from: sessions, pricing: PricingTable(), filesScanned: 5,
+                                           now: rangeNow))
+
+    let empty = UsageStatsSummary.build(from: [sessions[4]], pricing: PricingTable(),
+                                        filesScanned: 1, now: rangeNow, range: .today, calendar: utc)
+    #expect(empty.perCLI.isEmpty)
+    #expect(empty.total.tokens.total == 0)
+    #expect(empty.since == nil)
+}
+
+@Test func summarySnapshotRoundTripsThroughAnInjectedFile() throws {
+    let dir = try tempDir("snapshot")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let url = dir.appendingPathComponent("nested/usage-stats-summary.json")
+    let midnight = utc.startOfDay(for: rangeNow)
+    let sessions = [
+        session(.claudeCode, "a", start: midnight.addingTimeInterval(60), input: 7),
+        session(.codex, "b", start: midnight.addingTimeInterval(-3 * 86_400), input: 70),
+    ]
+    // A non-integral timestamp: the default date strategy must keep sub-second precision.
+    let now = rangeNow.addingTimeInterval(0.123)
+    let snap = UsageStatsSnapshot.build(from: sessions, pricing: PricingTable(), filesScanned: 2,
+                                        reparsedFiles: 1, now: now, calendar: utc)
+    #expect(Set(snap.summaries.keys) == Set(UsageStatsRange.allCases.map(\.rawValue)))
+
+    snap.save(to: url)
+    let loaded = try #require(UsageStatsSnapshot.load(from: url))
+    #expect(loaded == snap)
+    #expect(loaded.summary(for: .today, now: now, calendar: utc)?.total.tokens.input == 7)
+    #expect(loaded.summary(for: .week, now: now, calendar: utc)?.total.tokens.input == 77)
+
+    // Yesterday's "Today" is not today's.
+    let tomorrow = now.addingTimeInterval(86_400)
+    #expect(loaded.summary(for: .today, now: tomorrow, calendar: utc) == nil)
+    #expect(loaded.summary(for: .all, now: tomorrow, calendar: utc) != nil)
+
+    #expect(UsageStatsSnapshot.load(from: dir.appendingPathComponent("missing.json")) == nil)
+    #expect(UsageStatsSnapshot.load(from: nil) == nil)
+    var stale = snap; stale.version = 0
+    stale.save(to: url)
+    #expect(UsageStatsSnapshot.load(from: url) == nil)       // unknown version ⇒ ignored
+}
+
+@Test func scanSessionsReportsCancellationAsIncomplete() throws {
+    let root = try tempDir("scan-cancel")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let claudeRoot = root.appendingPathComponent("claude/projects")
+    try write([#"{"type":"user","timestamp":"2026-09-01T10:00:00.000Z"}"#],
+              to: claudeRoot.appendingPathComponent("p/s.jsonl"))
+    let scanner = UsageStatsScanner(
+        roots: .init(claudeProjects: claudeRoot, codexSessions: nil, geminiTmp: nil))
+    #expect(scanner.scanSessions().completed)
+    #expect(!scanner.scanSessions(isCancelled: { true }).completed)
+}
+
 // MARK: - Scanner
 
 @Test func scannerCachesUnchangedFilesAndReparsesOnlyChangedOnes() throws {

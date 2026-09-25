@@ -37,9 +37,12 @@ final class TestSandbox {
                     alertStateURL: root.appendingPathComponent("alert-state.json"))
     }
 
-    func statsModel() -> StatsModel {
+    /// No roots and no cache; `summaryURL` is nil unless a test wants the persisted snapshot, and
+    /// then it is a sandbox path.
+    func statsModel(summaryURL: URL? = nil,
+                    rangeStore: StatsModel.RangeStore = .none) -> StatsModel {
         StatsModel(roots: .init(claudeProjects: nil, codexSessions: nil, geminiTmp: nil),
-                   cacheURL: nil, pricingURL: nil)
+                   cacheURL: nil, pricingURL: nil, summaryURL: summaryURL, rangeStore: rangeStore)
     }
 
     func appDelegate() -> AppDelegate {

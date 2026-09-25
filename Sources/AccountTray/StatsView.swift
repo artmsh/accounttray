@@ -22,6 +22,12 @@ struct StatsView: View {
                     if let s = model.summary {
                         hero(s, t)
                         sectionLabel("BY AGENT CLI")
+                        if s.perCLI.isEmpty {
+                            Text(s.range == .all ? "No sessions logged."
+                                                 : "No sessions started in this range.")
+                                .font(.system(size: 11)).foregroundStyle(t.text3)
+                                .padding(.horizontal, 16).padding(.bottom, 8)
+                        }
                         ForEach(Array(s.perCLI.enumerated()), id: \.offset) { _, c in
                             cliCard(c, t)
                         }
@@ -47,16 +53,30 @@ struct StatsView: View {
             Text("Usage")
                 .font(.system(size: 13, weight: .semibold)).tracking(-0.2)
                 .foregroundStyle(t.text)
-            if let since = model.summary?.since {
+            // A bounded range names its own span in the picker; only the lifetime view needs to
+            // say where the logs begin.
+            if model.range == .all, let since = model.summary?.since {
                 Text("since \(Fmt.day(since))")
                     .font(.system(size: 11)).foregroundStyle(t.text3)
+                    .lineLimit(1)
             }
             Spacer(minLength: 8)
+            Picker("Range", selection: Binding(get: { model.range }, set: { model.select($0) })) {
+                ForEach(UsageStatsRange.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .fixedSize()
+            .accessibilityIdentifier("statsRangePicker")
             if case .scanning(let p) = model.state {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 12, height: 12)
-                    Text(scanLabel(p)).font(.system(size: 11)).foregroundStyle(t.text3)
-                        .monospacedDigit()
+                    // Numbers already on screen are the last scan's: say they are being
+                    // refreshed, quietly, rather than count files over them.
+                    Text(model.isUpdating ? "Updating…" : scanLabel(p))
+                        .font(.system(size: 11)).foregroundStyle(t.text3)
+                        .monospacedDigit().lineLimit(1)
                 }
             } else {
                 Button { model.refresh() } label: {
@@ -188,6 +208,10 @@ struct StatsView: View {
         return VStack(alignment: .leading, spacing: 5) {
             note(t, "\(Tray.grouped(s.filesScanned)) session files scanned"
                  + (s.reparsedFiles > 0 ? " · \(Tray.grouped(s.reparsedFiles)) re-read" : " · cached"))
+            if s.range != .all {
+                note(t, "A session counts, whole, in the range it started in — one still running "
+                     + "from yesterday is not in Today.")
+            }
             if !unpriced.isEmpty {
                 note(t, "No published rates for \(unpriced) — those tokens are counted but not costed. "
                      + "Add rates to ~/.config/account-tray/pricing.json to include them.")

@@ -740,6 +740,17 @@ resize path is where the `NSHostingController` crashes live. Rows are the bare a
 system menu's own style. An address the chosen provider already has is left out rather than shown disabled:
 picking it would re-authenticate that account, not add one. Below macOS 15 the field is unchanged.
 
+### Usage window header
+
+The header carries the range picker — Today · 7 days · 30 days · All — as a native small segmented
+control, `.fixedSize()`, right-aligned before the Rescan slot: a system control, not a custom-drawn
+one, so it takes the accent and appearance on its own. "since Mar 18, 2025" shows only under All; a
+bounded range already names its span. While the last scan's persisted numbers are on screen and a
+refresh runs, the trailing slot reads "Updating…" in `Tokens.text3` beside the small spinner —
+quiet, because the figures are already useful; the file count "412/3,180" is kept for the first,
+empty-window scan only. A range with no sessions says so in one `Tokens.text3` line under
+"BY AGENT CLI" rather than leaving an empty column under zero heroes.
+
 ### Reviewing it
 
 `METER_OUT=<dir> swift test --filter MeterBarTests` writes both the meter sheet and the detail

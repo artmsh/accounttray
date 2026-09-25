@@ -86,7 +86,7 @@ public struct SessionStat: Sendable, Codable, Equatable {
 }
 
 /// Rolled-up stats for one CLI (or for everything, see `UsageStatsSummary.total`).
-public struct CLIStats: Sendable, Equatable {
+public struct CLIStats: Sendable, Equatable, Codable {
     public var cli: AgentCLI?          // nil ⇒ the all-CLI total
     public var sessions: Int = 0       // top-level sessions only
     public var subagentSessions: Int = 0
@@ -142,29 +142,83 @@ public struct CLIStats: Sendable, Equatable {
     }
 }
 
-public struct UsageStatsSummary: Sendable, Equatable {
+/// The reporting period the usage window totals over.
+///
+/// **Per-session attribution:** a session counts in a range iff it *started* inside it; its whole
+/// token/cost/time total lands there, even when it ran on past the range's start or into today.
+/// Exact per-day totals would need the parsers to emit per-day buckets (a scan-cache version bump
+/// and a full reparse); a session is short next to a 7- or 30-day range, so start-date attribution
+/// is the chosen trade-off. It shows mostly on "Today": a session opened yesterday evening and
+/// still running is not in it.
+///
+/// Bounded ranges are calendar days in `calendar`'s time zone, today included: `today` starts at
+/// local midnight, `week` at midnight six days earlier, `month` 29 days earlier — so "Today" and
+/// "7 days" agree on where a day starts.
+public enum UsageStatsRange: String, Codable, Sendable, CaseIterable {
+    case today, week, month, all
+
+    public var title: String {
+        switch self {
+        case .today: return "Today"
+        case .week:  return "7 days"
+        case .month: return "30 days"
+        case .all:   return "All"
+        }
+    }
+
+    /// Calendar days covered, today included; nil ⇒ unbounded.
+    var days: Int? {
+        switch self {
+        case .today: return 1
+        case .week:  return 7
+        case .month: return 30
+        case .all:   return nil
+        }
+    }
+
+    /// Earliest session start the range admits; nil for `all`.
+    public func lowerBound(now: Date = Date(), calendar: Calendar = .current) -> Date? {
+        guard let days else { return nil }
+        let today = calendar.startOfDay(for: now)
+        return calendar.date(byAdding: .day, value: -(days - 1), to: today)
+    }
+
+    /// Per-session attribution (see the type doc): only the start date decides.
+    public func contains(_ s: SessionStat, now: Date = Date(), calendar: Calendar = .current) -> Bool {
+        guard let lower = lowerBound(now: now, calendar: calendar) else { return true }
+        return s.start >= lower
+    }
+}
+
+public struct UsageStatsSummary: Sendable, Equatable, Codable {
     public var perCLI: [CLIStats]
     public var total: CLIStats
     public var filesScanned: Int
     /// Files actually re-read this pass (the rest came from the cache).
     public var reparsedFiles: Int
     public var generatedAt: Date
-    /// Oldest session start seen — the window these totals cover.
+    /// The period these totals were filtered to.
+    public var range: UsageStatsRange
+    /// Oldest session start seen *within `range`* — the span the totals actually cover.
     public var since: Date?
 
     public init(perCLI: [CLIStats], total: CLIStats, filesScanned: Int, reparsedFiles: Int = 0,
-                generatedAt: Date = Date(), since: Date? = nil) {
+                generatedAt: Date = Date(), range: UsageStatsRange = .all, since: Date? = nil) {
         self.perCLI = perCLI; self.total = total; self.filesScanned = filesScanned
-        self.reparsedFiles = reparsedFiles; self.generatedAt = generatedAt; self.since = since
+        self.reparsedFiles = reparsedFiles; self.generatedAt = generatedAt
+        self.range = range; self.since = since
     }
 
+    /// Rolls `sessions` up, keeping only those `range` admits (per-session attribution, see
+    /// `UsageStatsRange`). The filter applies to every figure, the per-CLI cards included.
     public static func build(from sessions: [SessionStat], pricing: PricingTable,
                              filesScanned: Int, reparsedFiles: Int = 0,
-                             now: Date = Date()) -> UsageStatsSummary {
+                             now: Date = Date(), range: UsageStatsRange = .all,
+                             calendar: Calendar = .current) -> UsageStatsSummary {
         var byCLI: [AgentCLI: CLIStats] = [:]
         var total = CLIStats(cli: nil)
         var since: Date?
-        for s in sessions {
+        for s in sessions where range.contains(s, now: now, calendar: calendar) {
             let cost = pricing.cost(for: s)
             byCLI[s.cli, default: CLIStats(cli: s.cli)].absorb(s, cost: cost)
             total.absorb(s, cost: cost)
@@ -172,6 +226,62 @@ public struct UsageStatsSummary: Sendable, Equatable {
         }
         let ordered = AgentCLI.allCases.compactMap { byCLI[$0] }
         return UsageStatsSummary(perCLI: ordered, total: total, filesScanned: filesScanned,
-                                 reparsedFiles: reparsedFiles, generatedAt: now, since: since)
+                                 reparsedFiles: reparsedFiles, generatedAt: now, range: range,
+                                 since: since)
+    }
+}
+
+/// The last scan's summaries, one per `UsageStatsRange`, persisted so the usage window has numbers
+/// the moment it opens after a relaunch — the scan that refreshes them walks gigabytes of logs.
+/// All four ranges are kept so switching the picker before that scan finishes is instant too.
+///
+/// A separate file from the per-file scan cache: that one is megabytes of `SessionStat`s that have
+/// to be decoded in full before anything can be summed; this one holds only the roll-ups (plus the
+/// per-run duration and context samples the medians need), a fraction of that size.
+public struct UsageStatsSnapshot: Sendable, Equatable, Codable {
+    public static let currentVersion = 1
+
+    public var version: Int = UsageStatsSnapshot.currentVersion
+    public var generatedAt: Date
+    /// Keyed by `UsageStatsRange.rawValue`, so the file reads as `{"today": …, "week": …}`.
+    public var summaries: [String: UsageStatsSummary]
+
+    public init(generatedAt: Date, summaries: [UsageStatsRange: UsageStatsSummary]) {
+        self.generatedAt = generatedAt
+        self.summaries = Dictionary(uniqueKeysWithValues: summaries.map { ($0.key.rawValue, $0.value) })
+    }
+
+    /// Every range, built from one pass over `sessions`.
+    public static func build(from sessions: [SessionStat], pricing: PricingTable,
+                             filesScanned: Int, reparsedFiles: Int = 0, now: Date = Date(),
+                             calendar: Calendar = .current) -> UsageStatsSnapshot {
+        var out: [UsageStatsRange: UsageStatsSummary] = [:]
+        for r in UsageStatsRange.allCases {
+            out[r] = UsageStatsSummary.build(from: sessions, pricing: pricing,
+                                             filesScanned: filesScanned, reparsedFiles: reparsedFiles,
+                                             now: now, range: r, calendar: calendar)
+        }
+        return UsageStatsSnapshot(generatedAt: now, summaries: out)
+    }
+
+    /// The summary for `range`, or nil when this snapshot cannot stand for it: a `today` taken on
+    /// an earlier calendar day is yesterday's "Today", and is dropped rather than shown.
+    public func summary(for range: UsageStatsRange, now: Date = Date(),
+                        calendar: Calendar = .current) -> UsageStatsSummary? {
+        if range == .today, !calendar.isDate(generatedAt, inSameDayAs: now) { return nil }
+        return summaries[range.rawValue]
+    }
+
+    public static func load(from url: URL?) -> UsageStatsSnapshot? {
+        guard let url, let data = try? Data(contentsOf: url),
+              let s = try? JSONDecoder().decode(UsageStatsSnapshot.self, from: data),
+              s.version == currentVersion
+        else { return nil }
+        return s
+    }
+
+    public func save(to url: URL?) {
+        guard let url, let data = try? JSONEncoder().encode(self) else { return }
+        try? AtomicFile.write(data, to: url, mode: 0o644, directoryMode: 0o755, backup: false)
     }
 }
