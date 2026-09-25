@@ -7,7 +7,9 @@ import AccountTrayCore
 struct SettingsView: View {
     @ObservedObject var model: StatusModel
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.dismiss) private var dismiss
+    /// Closes the host window. Not `@Environment(\.dismiss)`: the window is an AppKit NSWindow
+    /// (AppDelegate.openSettings), where `dismiss()` is a silent no-op (#33).
+    var onDone: () -> Void = {}
     @State private var interval: Double = 300
     @State private var backendSummary = AppEnv.secretBackendSummary
     /// Sign-out deletes the stored credential, so the trash icon opens this rather than acting.
@@ -136,7 +138,7 @@ struct SettingsView: View {
             Image(systemName: "gearshape").font(.system(size: 14)).foregroundStyle(t.text2)
             Text("Settings").font(.system(size: 13, weight: .semibold)).foregroundStyle(t.text)
             Spacer(minLength: 0)
-            Button { dismiss() } label: {
+            Button { onDone() } label: {
                 Text("Done").font(.system(size: 12, weight: .medium)).foregroundStyle(t.accent)
             }
             .buttonStyle(.plain)

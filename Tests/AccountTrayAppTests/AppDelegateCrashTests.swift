@@ -26,14 +26,15 @@ final class AppDelegateCrashTests: XCTestCase {
         // 2. scroll to codex / tap settings (gear) — mirrors MenuView's onOpenPanel(.settings)
         delegate.openSettings(mode: .settings)
 
-        // Reach the settings NSWindow via the private settingsController to close it the way
-        // AppKit would (Done / red button both funnel through here) — triggers windowWillClose.
+        // Reach the settings NSWindow via the private settingsController to close it the way the
+        // red button does — triggers windowWillClose. Done reaches performClose only through
+        // WindowPanel's onDone; `testDoneClosesSettingsAndRestoresAccessoryPolicy` drives it.
         let mirror = Mirror(reflecting: delegate)
         let controllerAny = mirror.children.first { $0.label == "settingsController" }?.value
         let windowController = try XCTUnwrap(controllerAny as? NSWindowController)
         let window = try XCTUnwrap(windowController.window)
 
-        // 3. tap Done
+        // 3. close Settings
         window.performClose(nil)
 
         // 4. return to popup
@@ -41,6 +42,75 @@ final class AppDelegateCrashTests: XCTestCase {
 
         // If we get here without the process aborting, the sequence didn't crash.
         XCTAssertTrue(true)
+    }
+
+    /// #33: Done called SwiftUI's `dismiss()`, a silent no-op in the AppKit NSWindow Settings is
+    /// hosted in. Drives the Done action itself — the `onDone` AppDelegate wired into the window's
+    /// root view, which is exactly what SettingsView's Done button calls.
+    func testDoneClosesSettingsAndRestoresAccessoryPolicy() throws {
+        let delegate = sandbox.appDelegate()
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        delegate.openSettings(mode: .settings)
+        XCTAssertEqual(NSApp.activationPolicy(), .regular)
+
+        let window = try XCTUnwrap(settingsController(of: delegate)?.window)
+        let host = try XCTUnwrap(window.contentViewController as? NSHostingController<WindowPanel>,
+                                 "Settings window is not hosting WindowPanel")
+        XCTAssertTrue(window.isVisible)
+
+        host.rootView.onDone()
+
+        XCTAssertFalse(window.isVisible, "Done left the Settings window on screen")
+        XCTAssertNil(settingsController(of: delegate), "windowWillClose never ran for Done")
+        XCTAssertEqual(NSApp.activationPolicy(), .accessory, "Done left the Dock icon up")
+    }
+
+    /// #26: a reopen fell through to SwiftUI, which showed the only scene the App declares — the
+    /// empty 900x450 placeholder Settings window. The delegate must claim the reopen and leave no
+    /// titled window behind.
+    func testReopenShowsNoWindow() {
+        let delegate = sandbox.appDelegate()
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        let before = Set(visibleTitledWindows().map(ObjectIdentifier.init))
+
+        XCTAssertFalse(delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false),
+                       "reopen handed back to AppKit/SwiftUI, which shows the placeholder scene")
+        XCTAssertFalse(delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: true))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+
+        let opened = visibleTitledWindows().filter { !before.contains(ObjectIdentifier($0)) }
+        XCTAssertEqual(opened.map(\.title), [], "reopen put a titled window on screen")
+    }
+
+    /// #26, the other path: whatever surfaces the placeholder scene's window (restoration, a
+    /// reopen that slips past the delegate), it is closed when it takes key. Stands in for
+    /// SwiftUI's window with one carrying the same identifier, and posts the notification by hand:
+    /// whether AppKit posts it for a test-process window depends on the window server.
+    func testPlaceholderSettingsWindowIsClosedWhenItTakesKey() {
+        let delegate = sandbox.appDelegate()
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+
+        let stray = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 450),
+                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        stray.isReleasedWhenClosed = false
+        stray.title = "AccountTray Settings"
+        stray.identifier = NSUserInterfaceItemIdentifier(AppDelegate.placeholderSettingsWindowID)
+        stray.orderFront(nil)
+        XCTAssertTrue(stray.isVisible)
+
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: stray)
+
+        XCTAssertFalse(stray.isVisible, "the placeholder Settings window stayed on screen")
+        withExtendedLifetime(delegate) {}
+    }
+
+    private func settingsController(of delegate: AppDelegate) -> NSWindowController? {
+        Mirror(reflecting: delegate).children.first { $0.label == "settingsController" }?.value
+            as? NSWindowController
+    }
+
+    private func visibleTitledWindows() -> [NSWindow] {
+        NSApp.windows.filter { $0.isVisible && $0.styleMask.contains(.titled) }
     }
 
     /// Guards against a regression opposite to the crash fix: disabling NSHostingController's
