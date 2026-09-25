@@ -16,7 +16,7 @@ private func scratchRoot() -> URL {
                            nativeStore: InMemorySecretStore(), locations: .sandbox(scratchRoot()))
     let acc = Account(provider: .claude, email: "a@x")
     let report = try await p.fetchUsage(.claude(ClaudeCred(accessToken: "t", scopes: [])), account: acc)
-    #expect(report.plan == "Max")
+    #expect(report.plan == "Max 5x")
     #expect(report.windows.contains { $0.label == "5h" })
 }
 
@@ -33,7 +33,7 @@ private func scratchRoot() -> URL {
     let expired = ClaudeCred(accessToken: "OLD", refreshToken: "OLDR",
                               expiresAt: Int64(Date().timeIntervalSince1970 * 1000) - 60_000, scopes: [])
     let report = try await p.fetchUsage(.claude(expired), account: acc)
-    #expect(report.plan == "Max") // proves the usage/profile calls succeeded post-refresh
+    #expect(report.plan == "Max 5x") // proves the usage/profile calls succeeded post-refresh
     guard case let .claude(persisted)? = pool.load(for: acc) else {
         Issue.record("expected a refreshed credential persisted to the pool"); return
     }
@@ -52,7 +52,7 @@ private func scratchRoot() -> URL {
     let fresh = ClaudeCred(accessToken: "STILLGOOD", refreshToken: "R",
                             expiresAt: Int64(Date().timeIntervalSince1970 * 1000) + 3_600_000, scopes: [])
     let report = try await p.fetchUsage(.claude(fresh), account: acc)
-    #expect(report.plan == "Max")
+    #expect(report.plan == "Max 5x")
 }
 
 @Test func deepseekProviderBuildsBalance() async throws {
