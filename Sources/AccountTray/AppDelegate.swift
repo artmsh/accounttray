@@ -14,11 +14,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settingsController: NSWindowController?
     private var statsController: NSWindowController?
     private var glanceCancellable: AnyCancellable?
-    private var placeholderObservers: [NSObjectProtocol] = []
+    /// `nonisolated(unsafe)` only so `deinit` can remove them: it is written once, on the main
+    /// actor, and `removeObserver` is thread-safe. Without the removal every test's delegate left
+    /// its observers behind.
+    nonisolated(unsafe) private var placeholderObservers: [NSObjectProtocol] = []
 
-    /// SwiftUI's window identifier for `AccountTrayApp`'s placeholder `Settings { EmptyView() }`
-    /// scene (the key it saves the frame under is "NSWindow Frame com_apple_SwiftUI_Settings_window").
+    /// The frame-autosave key of `AccountTrayApp`'s placeholder `Settings { EmptyView() }` scene
+    /// ("NSWindow Frame com_apple_SwiftUI_Settings_window" in the app's defaults). That it is also
+    /// the window's `identifier` is unproven, so matching does not rely on either alone.
     static let placeholderSettingsWindowID = "com_apple_SwiftUI_Settings_window"
+    /// The placeholder's title — the same title the real settings window carries, which is why a
+    /// title match must exclude `settingsController`'s window.
+    static let settingsWindowTitle = "AccountTray Settings"
 
     /// Links that arrived before `applicationDidFinishLaunching` built the status item — a cold
     /// launch by URL delivers the URL first. Replayed once there is a popover to show.
@@ -38,6 +45,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         self.statsModel = statsModel
         super.init()
     }
+
+    deinit { placeholderObservers.forEach(NotificationCenter.default.removeObserver) }
 
     /// Registered here, not in `applicationDidFinishLaunching`: when a URL is what launches the
     /// app, its Get URL event is dispatched between the two, and a handler installed later misses
@@ -140,34 +149,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// running instance) otherwise falls through to SwiftUI, which shows the app's only scene: the
     /// empty 900x450 placeholder Settings window (#26). There is nothing to reopen but the popover.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        Self.closePlaceholderSettingsWindows()
+        closePlaceholderSettingsWindows()
         if let pop = popover, !pop.isShown, let button = statusItem?.button { togglePopover(button) }
         return false
     }
 
     /// The placeholder scene exists only so the `App` has a body; it must never be on screen. The
     /// scene modifiers that would say so (`restorationBehavior`, `defaultLaunchBehavior`) need
-    /// macOS 15 and the target is 13, so any path that still surfaces it — reopen, restoration,
-    /// a stray ⌘, — is caught here when the window comes on screen or takes key.
+    /// macOS 15 and the target is 13, so any path that still surfaces it is caught here. Live
+    /// (2026-09-25) the window exists hidden from launch and a reopen did not show it, so the
+    /// trigger is unknown: sweep at launch, once more on the next turn, when the app activates,
+    /// and whenever any window comes on screen or takes key.
     private func suppressPlaceholderSettingsWindow() {
-        Self.closePlaceholderSettingsWindows()
+        closePlaceholderSettingsWindows()
+        DispatchQueue.main.async { [weak self] in self?.closePlaceholderSettingsWindows() }
         let names = [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification,
-                     NSWindow.didChangeOcclusionStateNotification]
+                     NSWindow.didChangeOcclusionStateNotification,
+                     NSApplication.didBecomeActiveNotification]
+        placeholderObservers.forEach(NotificationCenter.default.removeObserver)
         placeholderObservers = names.map { name in
             // Re-scans NSApp.windows rather than acting on `note.object`: the notification is not
             // Sendable, and the scan is a handful of windows.
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { Self.closePlaceholderSettingsWindows() }
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.closePlaceholderSettingsWindows() }
             }
         }
     }
 
-    private static func closePlaceholderSettingsWindows() {
-        NSApp.windows.filter { isPlaceholderSettingsWindow($0) && $0.isVisible }.forEach { $0.close() }
+    private func closePlaceholderSettingsWindows() {
+        let own = settingsController?.window
+        NSApp.windows
+            .filter { Self.isPlaceholderSettingsWindow($0, settingsWindow: own) && $0.isVisible }
+            .forEach { $0.close() }
     }
 
-    static func isPlaceholderSettingsWindow(_ w: NSWindow) -> Bool {
-        w.identifier?.rawValue == placeholderSettingsWindowID
+    /// Any one marker is enough; the title alone would also match `settingsWindow`, the real
+    /// settings window, so that one is never the placeholder.
+    static func isPlaceholderSettingsWindow(_ w: NSWindow, settingsWindow: NSWindow?) -> Bool {
+        if w.identifier?.rawValue == placeholderSettingsWindowID { return true }
+        if w.frameAutosaveName == placeholderSettingsWindowID { return true }
+        return w.title == settingsWindowTitle && w !== settingsWindow
     }
 
     private func setupStatusItem() {
@@ -338,7 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 model: model,
                 onDone: { [weak self] in self?.settingsController?.window?.performClose(nil) }))
             let window = NSWindow(contentViewController: vc)
-            window.title = "AccountTray Settings"
+            window.title = Self.settingsWindowTitle
             window.styleMask = [.titled, .closable]
             window.delegate = self
             // Stop NSHostingController's automatic content-driven window resize: it re-invokes

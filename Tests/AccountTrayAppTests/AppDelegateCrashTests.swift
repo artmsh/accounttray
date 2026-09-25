@@ -87,20 +87,81 @@ final class AppDelegateCrashTests: XCTestCase {
     /// SwiftUI's window with one carrying the same identifier, and posts the notification by hand:
     /// whether AppKit posts it for a test-process window depends on the window server.
     func testPlaceholderSettingsWindowIsClosedWhenItTakesKey() {
+        let delegate = launchedDelegate()
+        let stray = strayWindow(title: "untitled")
+        stray.identifier = NSUserInterfaceItemIdentifier(AppDelegate.placeholderSettingsWindowID)
+        assertClosedOnKey(stray, delegate)
+    }
+
+    /// The identifier is unproven; the frame-autosave key is what the live defaults show. A
+    /// subclass stands in for the name so the test never writes a frame into real defaults.
+    func testPlaceholderMatchedOnlyByFrameAutosaveNameIsClosed() {
+        final class AutosaveNamed: NSWindow {
+            override var frameAutosaveName: NSWindow.FrameAutosaveName {
+                AppDelegate.placeholderSettingsWindowID
+            }
+        }
+        let delegate = launchedDelegate()
+        let stray = AutosaveNamed(contentRect: NSRect(x: 0, y: 0, width: 900, height: 450),
+                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        stray.isReleasedWhenClosed = false
+        stray.title = "untitled"
+        XCTAssertNil(stray.identifier)
+        assertClosedOnKey(stray, delegate)
+    }
+
+    func testPlaceholderMatchedOnlyByTitleIsClosed() {
+        let delegate = launchedDelegate()
+        let stray = strayWindow(title: AppDelegate.settingsWindowTitle)
+        XCTAssertNil(stray.identifier)
+        assertClosedOnKey(stray, delegate)
+    }
+
+    /// The real settings window shares the placeholder's title; the sweep must leave it alone.
+    func testRealSettingsWindowIsNotTakenForThePlaceholder() throws {
+        let delegate = launchedDelegate()
+        delegate.openSettings(mode: .settings)
+        let window = try XCTUnwrap(settingsController(of: delegate)?.window)
+        XCTAssertEqual(window.title, AppDelegate.settingsWindowTitle)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertTrue(window.isVisible, "the sweep closed the real Settings window")
+        window.performClose(nil)
+    }
+
+    /// Activation is one of the sweep's triggers: the live window is hidden from launch and what
+    /// surfaces it is unknown.
+    func testPlaceholderIsClosedWhenTheAppBecomesActive() {
+        let delegate = launchedDelegate()
+        let stray = strayWindow(title: AppDelegate.settingsWindowTitle)
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        XCTAssertFalse(stray.isVisible, "the placeholder Settings window stayed on screen")
+        withExtendedLifetime(delegate) {}
+    }
+
+    private func launchedDelegate() -> AppDelegate {
         let delegate = sandbox.appDelegate()
         delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        return delegate
+    }
 
-        let stray = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 450),
-                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        stray.isReleasedWhenClosed = false
-        stray.title = "AccountTray Settings"
-        stray.identifier = NSUserInterfaceItemIdentifier(AppDelegate.placeholderSettingsWindowID)
+    private func strayWindow(title: String) -> NSWindow {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 450),
+                         styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.title = title
+        w.orderFront(nil)
+        return w
+    }
+
+    private func assertClosedOnKey(_ stray: NSWindow, _ delegate: AppDelegate,
+                                   file: StaticString = #filePath, line: UInt = #line) {
         stray.orderFront(nil)
-        XCTAssertTrue(stray.isVisible)
-
+        XCTAssertTrue(stray.isVisible, file: file, line: line)
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: stray)
-
-        XCTAssertFalse(stray.isVisible, "the placeholder Settings window stayed on screen")
+        XCTAssertFalse(stray.isVisible, "the placeholder Settings window stayed on screen",
+                       file: file, line: line)
         withExtendedLifetime(delegate) {}
     }
 
