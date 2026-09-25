@@ -40,9 +40,11 @@ final class TestSandbox {
     /// No roots and no cache; `summaryURL` is nil unless a test wants the persisted snapshot, and
     /// then it is a sandbox path.
     func statsModel(summaryURL: URL? = nil,
-                    rangeStore: StatsModel.RangeStore = .none) -> StatsModel {
+                    rangeStore: StatsModel.RangeStore = .none,
+                    now: @escaping @Sendable () -> Date = { Date() }) -> StatsModel {
         StatsModel(roots: .init(claudeProjects: nil, codexSessions: nil, geminiTmp: nil),
-                   cacheURL: nil, pricingURL: nil, summaryURL: summaryURL, rangeStore: rangeStore)
+                   cacheURL: nil, pricingURL: nil, summaryURL: summaryURL, rangeStore: rangeStore,
+                   now: now)
     }
 
     /// Keys the delegate removed from its defaults — recorded, never applied to real defaults.

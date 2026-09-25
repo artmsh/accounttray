@@ -73,6 +73,36 @@ final class StatsModelPersistenceTests: XCTestCase {
         XCTAssertEqual(model.summary?.range, .today)
     }
 
+    /// #32: the app outlives midnight. A model that finished its scan yesterday (state `.loaded`)
+    /// must not reopen on yesterday's "Today": `loadIfNeeded()` drops it and rescans.
+    func testReopeningALoadedModelAfterMidnightRescansToday() async throws {
+        final class Clock: @unchecked Sendable { var date = Date() }
+        let clock = Clock()
+        clock.date = Calendar.current.date(byAdding: .day, value: -1, to: Date())!
+        let store = StatsModel.RangeStore.memory()
+        store.save("today")
+        let model = sandbox.statsModel(summaryURL: summaryURL, rangeStore: store,
+                                       now: { clock.date })
+        model.loadIfNeeded()
+        for _ in 0..<300 where model.isScanning { try await Task.sleep(nanoseconds: 10_000_000) }
+        guard case .loaded = model.state else { return XCTFail("day-1 scan did not load") }
+        XCTAssertEqual(model.summary?.range, .today)
+
+        // Window closed, reopened the next day: `loadIfNeeded` alone must catch it.
+        clock.date = Date()
+        model.loadIfNeeded()
+        XCTAssertTrue(model.isScanning, "reopening after midnight did not rescan")
+        XCTAssertNil(model.summary, "yesterday's Today stayed on screen while rescanning")
+        for _ in 0..<300 where model.isScanning { try await Task.sleep(nanoseconds: 10_000_000) }
+        let saved = try XCTUnwrap(UsageStatsSnapshot.load(from: summaryURL))
+        XCTAssertTrue(Calendar.current.isDateInToday(saved.generatedAt))
+        XCTAssertEqual(model.summary?.range, .today)
+
+        // Same day: a loaded model is left alone.
+        model.loadIfNeeded()
+        XCTAssertFalse(model.isScanning)
+    }
+
     /// The background refresh replaces the persisted numbers and writes its own snapshot back.
     func testRefreshRewritesTheSnapshot() async throws {
         seedSnapshot()

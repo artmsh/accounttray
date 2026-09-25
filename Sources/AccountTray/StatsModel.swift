@@ -62,21 +62,25 @@ final class StatsModel: ObservableObject {
     private let pricingURL: URL?
     private let summaryURL: URL?
     private let rangeStore: RangeStore
+    /// The clock "Today" is judged against. Injectable so tests can cross midnight.
+    private let now: @Sendable () -> Date
 
     init(roots: UsageStatsScanner.Roots = .standard(),
          cacheURL: URL? = StatsModel.defaultCacheURL,
          pricingURL: URL? = StatsModel.defaultPricingURL,
          summaryURL: URL? = StatsModel.defaultSummaryURL,
-         rangeStore: RangeStore = .standard) {
+         rangeStore: RangeStore = .standard,
+         now: @escaping @Sendable () -> Date = { Date() }) {
         self.roots = roots
         self.cacheURL = cacheURL
         self.pricingURL = pricingURL
         self.summaryURL = summaryURL
         self.rangeStore = rangeStore
+        self.now = now
         // An unknown stored value (a range since removed) falls back to the lifetime view.
         range = rangeStore.load().flatMap(UsageStatsRange.init(rawValue:)) ?? .all
         snapshot = UsageStatsSnapshot.load(from: summaryURL)
-        summary = snapshot?.summary(for: range)
+        summary = snapshot?.summary(for: range, now: now())
         // `state` stays `.idle` on purpose: the persisted numbers are shown, and
         // `loadIfNeeded()` still starts the refresh when the window opens.
     }
@@ -97,10 +101,20 @@ final class StatsModel: ObservableObject {
     /// Scanning with numbers already on screen: the window says "Updating…" instead of a count.
     var isUpdating: Bool { isScanning && summary != nil }
 
-    /// Scan once; a second call while a scan is in flight is ignored.
+    /// Scan once; a second call while a scan is in flight is ignored. A loaded model is
+    /// re-judged against now: the app outlives midnight, and a window reopened the next day
+    /// must not show yesterday's totals under "Today".
     func loadIfNeeded() {
-        guard case .idle = state else { return }
-        refresh()
+        switch state {
+        case .scanning:
+            return
+        case .loaded:
+            guard snapshot?.summary(for: range, now: now()) == nil else { return }
+            summary = nil
+            refresh()
+        case .idle:
+            refresh()
+        }
     }
 
     /// Switch the displayed range. Every range is already rolled up in the snapshot, so this
@@ -109,7 +123,7 @@ final class StatsModel: ObservableObject {
         guard r != range else { return }
         range = r
         rangeStore.save(r.rawValue)
-        summary = snapshot?.summary(for: r)
+        summary = snapshot?.summary(for: r, now: now())
         if case .loaded = state, let summary { state = .loaded(summary) }
         // The snapshot cannot stand for this range (yesterday's "Today" after midnight): rescan
         // rather than show the no-logs placeholder.
@@ -123,6 +137,7 @@ final class StatsModel: ObservableObject {
         cancelFlag = flag
         state = .scanning(nil)
         let roots = roots, cacheURL = cacheURL, pricingURL = pricingURL, summaryURL = summaryURL
+        let now = now
         let report: @Sendable (UsageStatsScanner.Progress) -> Void = { [weak self] p in
             Task { @MainActor in self?.report(p) }
         }
@@ -135,7 +150,8 @@ final class StatsModel: ObservableObject {
                 guard r.completed else { return nil }
                 let snapshot = UsageStatsSnapshot.build(from: r.sessions, pricing: pricing,
                                                         filesScanned: r.filesScanned,
-                                                        reparsedFiles: r.reparsedFiles)
+                                                        reparsedFiles: r.reparsedFiles,
+                                                        now: now())
                 // Written here, off the main actor; a scan superseded meanwhile writes nothing.
                 if !flag.isCancelled { snapshot.save(to: summaryURL) }
                 return snapshot
