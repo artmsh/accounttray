@@ -780,10 +780,39 @@ scanner takes the cache file as a `cacheURL`; the app is what points it at
 [`stats/UsageStatsScanner.swift`](../Sources/AccountTrayCore/stats/UsageStatsScanner.swift),
 [`StatsModel.defaultCacheURL`](../Sources/AccountTray/StatsModel.swift)
 
+### summary snapshot
+
+`UsageStatsSnapshot`: the last completed scan's rolled-up `UsageStatsSummary` for *every*
+[range](#range), stamped `version: 1`, in `~/.config/account-tray/usage-stats-summary.json` (next to
+the scan cache; the path is injected as `summaryURL`). `StatsModel` reads it at init, so the window
+shows numbers the moment it opens after a relaunch and says "Updating…" while the background scan
+replaces them. A cancelled scan never overwrites it, and a `today` entry taken on an earlier
+calendar day is dropped rather than shown.
+[`stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift),
+[`StatsModel.defaultSummaryURL`](../Sources/AccountTray/StatsModel.swift)
+
+### range
+
+`UsageStatsRange`: `today`, `week` (7 days), `month` (30 days), `all` — the reporting period chosen
+in the usage window's header picker and passed to `UsageStatsSummary.build(range:)`. It filters every
+total, the per-CLI cards included. Bounded ranges are local calendar days, today included (`week`
+starts at midnight six days ago). The choice is remembered in `UserDefaults` (`usageStatsRange`).
+[`stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift),
+[`StatsView.header`](../Sources/AccountTray/StatsView.swift)
+
+### per-session attribution
+
+How a [session](#session) is placed in a [range](#range): it counts, whole, in the range it
+**started** in (`SessionStat.start`), even when it ran on past the range's start. A session opened
+yesterday evening and still running is not in "Today". Exact per-day totals would need the parsers
+to emit per-day token buckets — a scan-cache version bump and a full reparse — and were deliberately
+left out.
+[`UsageStatsRange`](../Sources/AccountTrayCore/stats/UsageStats.swift)
+
 ### since
 
-The oldest session start seen, i.e. the span the totals actually cover. It is derived from the logs,
-not a chosen reporting period.
+The oldest session start seen *within the selected [range](#range)*, i.e. the span the totals
+actually cover. The header shows it only for `all`; a bounded range names its span in the picker.
 [`UsageStatsSummary`](../Sources/AccountTrayCore/stats/UsageStats.swift)
 
 ### hero tile (UI-only)

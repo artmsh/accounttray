@@ -71,10 +71,27 @@ public struct UsageStatsScanner: Sendable {
 
     // MARK: - Scan
 
-    /// Full scan. Runs synchronously; call it off the main actor.
-    /// - Parameter progress: called as files are consumed (already off the main actor).
+    /// The parsed sessions of one pass, before any range is applied.
+    public struct Result: Sendable {
+        public var sessions: [SessionStat]
+        public var filesScanned: Int
+        public var reparsedFiles: Int
+        /// False when `isCancelled` stopped the pass early: `sessions` is then partial.
+        public var completed: Bool
+    }
+
+    /// Full scan rolled up over every session (`UsageStatsRange.all`).
     public func scan(isCancelled: @Sendable () -> Bool = { false },
                      progress: (@Sendable (Progress) -> Void)? = nil) -> UsageStatsSummary {
+        let r = scanSessions(isCancelled: isCancelled, progress: progress)
+        return UsageStatsSummary.build(from: r.sessions, pricing: pricing,
+                                       filesScanned: r.filesScanned, reparsedFiles: r.reparsedFiles)
+    }
+
+    /// Full scan. Runs synchronously; call it off the main actor.
+    /// - Parameter progress: called as files are consumed (already off the main actor).
+    public func scanSessions(isCancelled: @Sendable () -> Bool = { false },
+                             progress: (@Sendable (Progress) -> Void)? = nil) -> Result {
         let files = discover()
         var cache = Self.loadCache(cacheURL)
         var next = Cache()
@@ -99,11 +116,12 @@ public struct UsageStatsScanner: Sendable {
             if done % 25 == 0 { progress?(Progress(scanned: done, total: files.count, reparsed: reparsed)) }
         }
         progress?(Progress(scanned: done, total: files.count, reparsed: reparsed))
-        if !isCancelled() { Self.saveCache(next, to: cacheURL) }
+        let completed = !isCancelled()
+        if completed { Self.saveCache(next, to: cacheURL) }
         cache.entries.removeAll()
 
-        return UsageStatsSummary.build(from: sessions, pricing: pricing,
-                                       filesScanned: done, reparsedFiles: reparsed)
+        return Result(sessions: sessions, filesScanned: done, reparsedFiles: reparsed,
+                      completed: completed)
     }
 
     // MARK: - Discovery
