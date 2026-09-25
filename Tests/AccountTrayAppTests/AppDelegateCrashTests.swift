@@ -44,9 +44,11 @@ final class AppDelegateCrashTests: XCTestCase {
         XCTAssertTrue(true)
     }
 
-    /// #33: Done called SwiftUI's `dismiss()`, a silent no-op in the AppKit NSWindow Settings is
-    /// hosted in. Drives the Done action itself — the `onDone` AppDelegate wired into the window's
-    /// root view, which is exactly what SettingsView's Done button calls.
+    /// #33: Done called SwiftUI's `dismiss()`, reported as a silent no-op in the AppKit NSWindow
+    /// Settings is hosted in. Clicks the rendered Done button (the in-process AX tree is empty, so
+    /// a mouse event at its spot in the header), so the test goes through SettingsView's own
+    /// Button. Here `dismiss()` does close the window, which a closed window alone cannot tell
+    /// apart from the fix — so the delegate's onDone is wrapped and must be the thing that ran.
     func testDoneClosesSettingsAndRestoresAccessoryPolicy() throws {
         let delegate = sandbox.appDelegate()
         delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
@@ -57,8 +59,15 @@ final class AppDelegateCrashTests: XCTestCase {
         let host = try XCTUnwrap(window.contentViewController as? NSHostingController<WindowPanel>,
                                  "Settings window is not hosting WindowPanel")
         XCTAssertTrue(window.isVisible)
+        var doneRan = false
+        let delegateDone = host.rootView.onDone
+        host.rootView = WindowPanel(model: delegate.model, onDone: { doneRan = true; delegateDone() })
 
-        host.rootView.onDone()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        click(window, atTopTrailingInset: CGSize(width: 30, height: 20))   // "Done"
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+
+        XCTAssertTrue(doneRan, "Done did not call the onDone WindowPanel passed down")
 
         XCTAssertFalse(window.isVisible, "Done left the Settings window on screen")
         XCTAssertNil(settingsController(of: delegate), "windowWillClose never ran for Done")
@@ -163,6 +172,20 @@ final class AppDelegateCrashTests: XCTestCase {
         XCTAssertFalse(stray.isVisible, "the placeholder Settings window stayed on screen",
                        file: file, line: line)
         withExtendedLifetime(delegate) {}
+    }
+
+    /// A left click delivered straight to `window`, `inset` in from its content's top-right corner.
+    private func click(_ window: NSWindow, atTopTrailingInset inset: CGSize) {
+        let r = window.contentLayoutRect
+        let p = NSPoint(x: r.maxX - inset.width, y: r.maxY - inset.height)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let e = NSEvent.mouseEvent(
+                with: type, location: p, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1,
+                pressure: type == .leftMouseDown ? 1 : 0) else { continue }
+            window.sendEvent(e)
+        }
     }
 
     private func settingsController(of delegate: AppDelegate) -> NSWindowController? {

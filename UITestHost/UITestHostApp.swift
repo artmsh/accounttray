@@ -15,7 +15,8 @@ struct UITestHostApp: App {
             // Fail closed: without `--uitesting`, AppEnv would hand this host the real Keychain
             // and the real config file. A test host must never touch those.
             if AppEnv.isUITesting {
-                WindowPanel(model: model).onAppear {
+                // Done closes through AppKit, as in the app: without an onDone it would do nothing.
+                WindowPanel(model: model, onDone: { NSApp.keyWindow?.performClose(nil) }).onAppear {
                     guard !started else { return }   // onAppear can fire again on re-layout
                     started = true
                     AppEnv.prepareForTestingIfNeeded()
