@@ -35,7 +35,8 @@ struct AddAccountFlow: View {
             case .pick:
                 AddAccountPanel(onBack: { model.windowMode = .settings },
                                 onContinue: handleContinue,
-                                existingAccounts: model.config.accounts)
+                                existingAccounts: model.config.accounts,
+                                initialProvider: model.addPreset)
             case .apiKey:
                 apiKeyPanel
             case .claudePaste:

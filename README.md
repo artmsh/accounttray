@@ -178,6 +178,21 @@ per million tokens to `~/.config/account-tray/pricing.json`:
 "Model time" only counts what a CLI recorded itself (Claude Code's `totalAPIDuration`); Codex,
 Antigravity and Gemini CLI log none, and the window says so rather than guessing from wall-clock gaps.
 
+## Deep links
+
+`open 'accounttray://<route>'` drives the app from Raycast, Shortcuts or scripts:
+
+| Route | Does |
+|---|---|
+| `popover` | toggle the menu-bar popover |
+| `refresh` | refresh every account's quota |
+| `stats` / `stats?rescan=1` | open the usage window / and rescan transcripts |
+| `settings` | open Settings |
+| `add` / `add?provider=codex` | open add-account, optionally on that provider |
+| `switch?provider=claude&email=you@example.com` | ask to switch; you still confirm in the popover |
+
+Unknown or malformed links are logged and ignored.
+
 ## Configure
 
 Accounts live in `~/.config/account-tray/config.json` as `{provider, email}` pairs; credentials

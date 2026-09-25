@@ -11,4 +11,9 @@
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
+  <key>CFBundleURLTypes</key>
+  <array><dict>
+    <key>CFBundleURLName</key><string>dev.corevector.accounttray</string>
+    <key>CFBundleURLSchemes</key><array><string>accounttray</string></array>
+  </dict></array>
 </dict></plist>
