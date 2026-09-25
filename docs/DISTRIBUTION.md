@@ -1,7 +1,79 @@
-# Distribution: Developer ID signing + notarization
+# Distribution: releases, snapshots, signing
 
-Local dev builds (`./packaging/bundle.sh`) stay ad-hoc signed by default — nothing
-below is required to build and run AccountTray on your own machine.
+How AccountTray reaches a machine: the two release channels and how they are versioned, the
+snapshot auto-installer, and the signing and notarization setup behind both. The one-line installs
+are in the [README](../README.md#install); the Nix flake is in [`NIX.md`](NIX.md).
+
+## Installing
+
+**Versioned release.** Grab the latest `.dmg` or `.zip` from
+[Releases](https://github.com/artmsh/accounttray/releases), move `AccountTray.app` to `/Applications`, and
+launch it — it lives in the menu bar (no Dock icon).
+
+**Snapshot.** One rolling pre-release, rebuilt from `main` on every green push. Its download URLs
+are stable, so they can be scripted or pinned in a nix flake:
+
+```sh
+curl -LO https://github.com/artmsh/accounttray/releases/download/snapshot/AccountTray-snapshot.dmg
+# .zip and a snapshot.json sidecar (version, commit, sha256s) sit beside it
+curl -s https://github.com/artmsh/accounttray/releases/download/snapshot/snapshot.json | jq .
+```
+
+The snapshot is marked pre-release, so `releases/latest` keeps pointing at the newest `v<N>`.
+Settings shows a snapshot build as `AccountTray v5 · build 5.96 (snapshot 2ed4ef6)` — the same build
+number the snapshot release is titled with — where a released one just shows `AccountTray v5`.
+It is replaced in place on each push, so expect a download 404 for the few seconds of the
+re-upload. A publish that fails mid-way leaves the channel empty or partly uploaded until the run is
+re-run or the next green push to `main` replaces it; `snapshot.json` is uploaded last, so its
+absence is the signal that the assets beside it are not a finished publish (see
+[Snapshot channel](#snapshot-channel)).
+
+**From source.** `./packaging/bundle.sh && open AccountTray.app`.
+
+### Signing and Gatekeeper
+
+Versioned releases are **ad-hoc signed** until Developer ID signing is set up. Snapshots are signed
+with a stable **Apple Development** identity (since `0a2de70`; see
+[Snapshot signing](#snapshot-signing-stable-identity-no-notarization)). Neither is notarized, so on
+first launch right-click → Open (or allow it in System Settings → Privacy & Security). A stable
+signature keeps Keychain "Always Allow" and launch-at-login across updates; ad-hoc builds re-prompt
+for Keychain access after each update. Moving the credential pool to a vault ([`VAULT.md`](VAULT.md))
+removes the prompts for AccountTray's own items without a signing identity. Nix installs skip the
+Gatekeeper prompt altogether ([`NIX.md`](NIX.md#the-gatekeeper-upside)).
+
+Local dev builds (`./packaging/bundle.sh`) stay ad-hoc signed by default — nothing in the signing
+sections below is required to build and run AccountTray on your own machine.
+
+## Versioning & releases
+
+The project uses a **single integer version** (`VERSION` file, starting at `1`). Bump it in the
+same change as any **non-minor code change**:
+
+```sh
+echo $(( $(cat VERSION) + 1 )) > VERSION
+```
+
+There are two release channels, and they never interfere:
+
+**Versioned** (`v<VERSION>`, `.forgejo/workflows/ci.yml`). On a green push to `main`, CI cuts a
+release **only when `v<VERSION>` isn't published yet** — so docs/CI-only commits (which leave
+`VERSION` untouched) don't release. The release job builds the `.app`, packages `.zip` + `.dmg`,
+compiles notes from the commit messages since the previous `v*` tag, and publishes through the
+Forgejo releases API. Minor changes ride along into the next bump. `workflow_dispatch` on `main`
+re-runs the same job by hand if a run failed after the bump landed.
+
+**Snapshot** (`snapshot`, `.forgejo/workflows/snapshot.yml`). Every green push to `main` deletes and
+re-creates one rolling pre-release on the fixed `snapshot` tag, pointing at the pushed commit, with
+version-free asset names (`AccountTray-snapshot.zip`, `AccountTray-snapshot.dmg`, `snapshot.json`).
+It is a pre-release, so `GET /releases/latest` still resolves to the newest `v<VERSION>`. Snapshot
+builds keep `CFBundleShortVersionString = <VERSION>` and set `CFBundleVersion = <VERSION>.<commit
+count>` plus a private `ATSnapshotCommit` key, so they stay valid to macOS while remaining
+individually identifiable. Details in [Snapshot channel](#snapshot-channel).
+
+The Nix flake pins `packages.default` to the newest `v<VERSION>` release (`nix/pin.json`); bumping
+`VERSION` therefore means repinning it — see [`NIX.md`](NIX.md).
+
+## Developer ID signing + notarization
 
 CI releases (`.forgejo/workflows/ci.yml`, `release` job) sign with a Developer ID
 Application certificate and notarize when the secrets below are present, and fall
@@ -9,7 +81,7 @@ back to the current ad-hoc build otherwise. This also makes `SMAppService`
 launch-at-login reliable (`Sources/AccountTray/SettingsView.swift`) — it's
 best-effort under ad-hoc signing today.
 
-## One-time setup (manual — needs your Apple ID, 2FA)
+### One-time setup (manual — needs your Apple ID, 2FA)
 
 1. **Developer ID Application certificate.** Xcode already has your account
    signed in (team `CD4BU2L2WX`). Xcode → Settings → Accounts → select the team →
@@ -145,6 +217,52 @@ Notes on the channel:
   than a releases-unit one, so it is the one call that plausibly 403s under the
   fallback; the step says so in its failure message.
 
+## Auto-install every snapshot
+
+A LaunchAgent can keep `/Applications/AccountTray.app` on the snapshot channel, checking every
+10 minutes (and at login):
+
+```sh
+packaging/accounttray-update-agent.sh install     # links ~/.local/bin/accounttray-update, loads the agent
+packaging/accounttray-update-agent.sh status      # launchd state + last log lines
+packaging/accounttray-update-agent.sh uninstall   # unloads the agent, removes the plist and the link
+```
+
+Run `install` from the checkout you keep: `~/.local/bin/accounttray-update` is a symlink into it.
+Each run compares `snapshot.json`'s `shortCommit` with the installed bundle's `ATSnapshotCommit`
+and exits without touching anything when they match. Otherwise it downloads the zip, checks its
+sha256 against the sidecar, unpacks it with `ditto` next to the target, requires
+`codesign --verify --deep --strict` (ad-hoc and stably-signed builds both pass) and the expected
+bundle id and commit, then swaps the bundle in and strips quarantine. Any failure leaves the
+installed app as it was and is retried on the next run. Everything is logged to
+`~/Library/Application Support/AccountTray/update.log` (**not** `~/Library/Logs`: a disk
+cleaner swept that directory on 2026-09-20 and took the log with it).
+
+- **Relaunch.** If the replaced build was running, the updater stops exactly the pids whose
+  executable is `/Applications/AccountTray.app/Contents/MacOS/AccountTray` and opens the new one.
+  Dev builds and other copies are never signalled, and nothing is quit by name. If AccountTray was
+  not running, the new build is installed and left stopped.
+- **Channel switch.** A versioned release carries no `ATSnapshotCommit`, so with the agent loaded,
+  an installed `v<N>` is replaced by the snapshot. Uninstall the agent to stay on releases.
+- **Keychain prompts.** Snapshots are stably signed (the `SNAPSHOT_SIGNING_P12_*` secrets, see
+  [Snapshot signing](#snapshot-signing-stable-identity-no-notarization)), so an auto-install keeps
+  Keychain grants. Should those secrets ever go missing, the workflow falls back to an ad-hoc build
+  — a new identity each build, so every auto-install would re-prompt for Keychain items AccountTray
+  does not keep in the vault. A change of signing identity is logged as a `note:` line.
+- **By hand.** `accounttray-update --dry-run` downloads, unpacks and verifies in a hidden
+  staging dir inside the target directory (which proves it is writable), then removes it without
+  swapping. `--target-dir DIR` installs somewhere other than `/Applications`, `--force` reinstalls
+  the current commit, and `--no-relaunch` never stops or starts the app; a build left running that
+  way keeps executing from a bundle that has been deleted, so restart it yourself.
+  `accounttray-update --help` lists the rest. `packaging/test-accounttray-update.sh` runs its
+  hermetic tests.
+- **Reading `quit.log`.** An update restart is a SIGTERM, so it shows up in
+  `~/Library/Application Support/AccountTray/quit.log` as `killed by SIGTERM` at the same second
+  as a `restarted:` line in `update.log`. Both logs moved out of `~/Library/Logs/AccountTray`
+  because a disk cleaner deletes that tree; an agent installed before the move keeps writing
+  `update.stderr.log` to the old path until `packaging/accounttray-update-agent.sh install` is
+  re-run, which re-renders the plist.
+
 ## Snapshot signing (stable identity, no notarization)
 
 Ad-hoc signing (`codesign -s -`) gives every build a new code identity. Keychain
@@ -234,6 +352,6 @@ rolling `snapshot` pre-release via `nix/snapshot.json` (refreshed with `nix run 
 never by hand).
 
 Worth knowing while Developer ID signing is shelved: `/nix/store` files carry no
-`com.apple.quarantine` xattr, so a Nix install of the ad-hoc-signed app launches without the
-"unidentified developer" wall a browser download hits. Full details, including why the derivation
+`com.apple.quarantine` xattr, so a Nix install of either channel's un-notarized app launches
+without the "unidentified developer" wall a browser download hits. Full details, including why the derivation
 must prune AppleDouble files and set `dontFixup`, are in [`NIX.md`](NIX.md).
