@@ -141,7 +141,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 showPopover()
                 return
             }
-            if model.isActive(target) {
+            if let pending = model.confirmTarget, pending != target {
+                // A link must not retarget a confirmation the user may be about to click.
+                model.flash("Answer the pending switch to \(pending.email) first",
+                            icon: "xmark", color: .red)
+            } else if model.isActive(target) {
                 model.flash("\(target.email) is already active")
             } else if !model.canSwitch(target) {
                 model.flash("\(ProviderInfo.of(provider).name) accounts cannot be switched",

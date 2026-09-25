@@ -25,6 +25,15 @@ final class DeepLinkRoutingTests: XCTestCase {
         XCTAssertNil(delegate.model.activeByProvider[.claude])
     }
 
+    func testSwitchLinkDoesNotRetargetAPendingConfirmation() {
+        let other = Account(provider: .claude, email: "other@x.io")
+        delegate.model.config.accounts.append(other)
+        delegate.model.requestSwitch(claude)
+        delegate.open(URL(string: "accounttray://switch?provider=claude&email=other@x.io")!)
+        XCTAssertEqual(delegate.model.confirmTarget, claude)
+        XCTAssertNotNil(delegate.model.toast)
+    }
+
     func testSwitchLinkToUnknownAccountStagesNothing() {
         delegate.open(URL(string: "accounttray://switch?provider=codex&email=me@x.io")!)
         XCTAssertNil(delegate.model.confirmTarget)
