@@ -110,7 +110,7 @@ check "current run logs a terse ok line"          'tail -n 1 "$LOGS/update.log" 
 before="$(wc -l < "$LOGS/update.log")"
 run good -v
 check "current run logs with -v"                  'grep -q "current: .* aaaa111" "$T/out"'
-check "-v logs the full line instead of ok"       '[ "$(wc -l < "$LOGS/update.log")" -eq $((before + 1)) ] && ! grep -q "ok: already current" "$T/out"'
+check "-v logs the full line after the ok line"   '[ "$(wc -l < "$LOGS/update.log")" -eq $((before + 2)) ] && grep -q "ok: already current aaaa111" "$T/out"'
 
 # 3. dry-run of a real update: verifies, changes nothing
 run newer --dry-run

@@ -72,7 +72,7 @@ Install the newest AccountTray snapshot into <target-dir>/$APP_NAME.app.
   --dry-run           download and verify, but do not swap, stop or launch anything
   --force             reinstall even when the installed commit is current
   --no-relaunch       never stop or start the app, even if it was running
-  -v, --verbose       log the no-op "already current" runs in full, not as a terse "ok" line
+  -v, --verbose       also log the no-op "already current" runs in full
   -h, --help          this text
 
 Environment: ACCOUNTTRAY_UPDATE_TARGET_DIR, _MANIFEST_URL, _LOG_DIR mirror the
@@ -212,11 +212,8 @@ if [ -n "$INSTALLED" ] && [ "$INSTALLED" = "$SHORT" ] && [ "$FORCE" = 0 ]; then
   # Always one line, so update.log ends in a success after a good run: the app reads the
   # tail of this log and flags the updater as stalled after three FAILED runs in a row
   # (UpdateLogHealth, #36). A silent no-op would leave that mark up until the next install.
-  if [ "$VERBOSE" = 1 ]; then
-    log "current: $TARGET is snapshot $SHORT ($VERSION)"
-  else
-    log "ok: already current $SHORT"
-  fi
+  log "ok: already current $SHORT"
+  [ "$VERBOSE" = 1 ] && log "current: $TARGET is snapshot $SHORT ($VERSION)"
   exit 0
 fi
 
