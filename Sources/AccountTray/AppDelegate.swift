@@ -370,7 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.setActivationPolicy(.regular)
         if settingsController == nil {
             // Done goes through performClose, like the red button, so windowWillClose restores the
-            // accessory policy. SwiftUI's dismiss() is a no-op in an AppKit window (#33).
+            // accessory policy. SwiftUI's dismiss() was reported a no-op in an AppKit window (#33).
             let vc = NSHostingController(rootView: WindowPanel(
                 model: model,
                 onDone: { [weak self] in self?.settingsController?.window?.performClose(nil) }))

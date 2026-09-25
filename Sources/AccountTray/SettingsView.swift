@@ -8,7 +8,7 @@ struct SettingsView: View {
     @ObservedObject var model: StatusModel
     @Environment(\.colorScheme) private var scheme
     /// Closes the host window. Not `@Environment(\.dismiss)`: the window is an AppKit NSWindow
-    /// (AppDelegate.openSettings), where `dismiss()` is a silent no-op (#33).
+    /// (AppDelegate.openSettings), where `dismiss()` was reported as a silent no-op (#33).
     var onDone: () -> Void = {}
     @State private var interval: Double = 300
     @State private var backendSummary = AppEnv.secretBackendSummary
