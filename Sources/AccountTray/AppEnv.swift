@@ -71,11 +71,13 @@ enum AppEnv {
     /// Store for provider-native locations (e.g. the Claude CLI's "Claude Code-credentials" item).
     /// These are written by *external* tools and rotate independently, so they must be read live —
     /// caching them freezes the active-account marker (and a stale read could clobber `mcpOAuth` on
-    /// a Claude switch). Uncached: reads hit the keychain every refresh; the OS keychain ACL
-    /// ("Always Allow") handles prompt-avoidance persistently, which an in-process cache cannot.
+    /// a Claude switch). Uncached: reads hit the keychain every refresh. "Always Allow" does *not*
+    /// persist for these — each owner save resets the partition list — so access goes through
+    /// `/usr/bin/security`, as the owners' own does (`SecurityCLISecretStore`, #28).
     /// The vault cannot serve these: the item is the Claude CLI's, and the CLI reads it from the
     /// keychain and nowhere else.
-    static var nativeStore: SecretStore { isHermetic ? memoryStore : realKeychain }
+    static let securityCLIStore = SecurityCLISecretStore()
+    static var nativeStore: SecretStore { isHermetic ? memoryStore : securityCLIStore }
 
     /// Paths of the provider CLIs' own files and of AccountTray's switch record. Redirected under
     /// test for the same reason `nativeStore` is: a switch writes `~/.codex/auth.json` and the
