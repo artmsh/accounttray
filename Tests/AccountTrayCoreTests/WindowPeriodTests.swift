@@ -50,3 +50,14 @@ import Foundation
     #expect(WindowPeriod(label: "7d").seconds == TimeInterval(7 * 86400))
     #expect(WindowPeriod(label: "30d").seconds == TimeInterval(30 * 86400))
 }
+
+/// Antigravity's third-party pool is labelled "5h Claude + GPT" — the "+" belongs to the scope (#38).
+@Test func scopeKeepsAConnectorBetweenModelNames() {
+    let pool = WindowPeriod(label: "5h Claude + GPT")
+    #expect(pool.length == .hours(5))
+    #expect(pool.scope == "Claude + GPT")
+    #expect(WindowPeriod(label: "7d Claude + GPT").scope == "Claude + GPT")
+    #expect(WindowPeriod(label: "7d + Opus").scope == "Opus")        // no leading connector
+    #expect(WindowPeriod(label: "7d Opus +").scope == "Opus")        // no trailing connector
+    #expect(WindowPeriod(label: "7d +").scope == nil)
+}

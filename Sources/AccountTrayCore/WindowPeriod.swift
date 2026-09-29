@@ -34,11 +34,20 @@ public struct WindowPeriod: Sendable, Equatable {
         self.length = length
         // Only a label that parsed as a window can carry a scope: an unknown label is not a
         // "model-scoped" anything, it is just unknown.
-        let rest = tokens.filter { t in
-            t.allSatisfy(\.isLetter) && !Self.lengthWords.contains(t.lowercased())
+        var rest: [String] = []
+        for t in tokens {
+            if t.allSatisfy(\.isLetter) && !Self.lengthWords.contains(t.lowercased()) {
+                rest.append(t)
+            } else if Self.connectors.contains(t), let last = rest.last, !Self.connectors.contains(last) {
+                rest.append(t)  // "Claude + GPT" (Antigravity's third-party pool, #38)
+            }
         }
+        while let last = rest.last, Self.connectors.contains(last) { rest.removeLast() }
         scope = length != nil && !rest.isEmpty ? rest.joined(separator: " ") : nil
     }
+
+    /// Kept inside a scope only between two scope words, never leading or trailing.
+    private static let connectors: Set<String> = ["+", "&", "/"]
 
     private static func length(of tokens: [String]) -> Length? {
         if tokens.contains(where: { $0.contains("month") || $0 == "1m" || $0 == "30d" }) { return .month }
