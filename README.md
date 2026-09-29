@@ -20,7 +20,7 @@ rasterizes it (the status item can sit under the notch, where it cannot be photo
 
 ![Menu-bar glance](docs/screenshots/glance.png)
 
-Switching asks first; a reset surfaces as a toast. Antigravity shows per-model buckets, DeepSeek its
+Switching asks first; a reset surfaces as a toast. Antigravity shows its per-model pools, DeepSeek its
 balance, and an account without a token reads "unavailable":
 
 ![States](docs/screenshots/states.png)
@@ -103,6 +103,9 @@ swift test            # unit tests (Core + app logic); no network, vault, real c
 
 nix develop           # release/packaging tooling (jq, curl, shellcheck, xcodegen) — no Swift:
                       # the Swift toolchain is your Xcode, see docs/NIX.md
+
+# README screenshots (popover.png, states.png) from the real MenuView over fixture accounts:
+ACCOUNTTRAY_RENDER_SCREENSHOTS=$PWD/docs/screenshots swift test --filter ReadmeScreenshotTests
 
 # UI end-to-end test (needs an interactive automation session — local only, not in CI):
 xcodegen generate
