@@ -148,12 +148,15 @@ private func codexLogDB(body: String) throws -> (path: String, cleanup: () -> Vo
     #expect(report.resetCredits?.count == 2)
 }
 
+/// Only a transient failure falls back to the log. A refused token is recovered or reported
+/// instead (`CodexRecoveryTests`), since the log may be another account's reading.
 @Test func codexProviderFallsBackToTheLogWhenLiveFails() async throws {
     let log = try codexLogDB(body: Fixtures.codexLogBody)
     defer { log.cleanup() }
     let http = StubHTTPClient()
-    http.responses[whamUsage] = .init(status: 401, body: Data(#"{"detail":{"code":"token_expired"}}"#.utf8))
-    let p = CodexProvider(usageStore: CodexUsageStore(dbPath: log.path), http: http)
+    http.responses[whamUsage] = .init(status: 503, body: Data())
+    let p = CodexProvider(usageStore: CodexUsageStore(dbPath: log.path), http: http,
+                          authURL: URL(fileURLWithPath: "/nonexistent/auth.json"))
     let report = try await p.fetchUsage(codexCred, account: Account(provider: .codex, email: "a@x"))
     #expect(report.windows.first { $0.label == "5h" }?.usedPercent == 18)
     #expect(report.resetCredits == nil)

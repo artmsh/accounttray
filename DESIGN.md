@@ -735,11 +735,14 @@ this one does not.
 
 A row whose grant only a new sign-in can fix (`RowVM.Kind.needsLogin`, chosen by
 `FetchFailure.needsLogin`) is a different state from `.failed`, which the next refresh may clear by
-itself: a rejected refresh token, an Antigravity grant minted by Gemini CLI's client
-(`clientID == nil`), a quota that every RPC denies, or a dead token. The collapsed line reads "signed
-out" in amber with a person-badge glyph, and carries one trailing `Tokens.accent` action, "Sign in
-again". The action opens the add panel preset to the row's provider, and a sign-in to the same email
-replaces the stored grant in place. `.failed` says "unavailable — retrying" and has no action,
+itself. The causes are a rejected refresh token (Claude, Codex, Antigravity), an Antigravity grant
+minted by Gemini CLI's client (`clientID == nil`), a quota that every RPC denies, a token still
+refused after recovery, or a revoked API key. A Codex token is not judged on its first 401: the
+CLI's account first adopts `auth.json`, and any other account refreshes once. The collapsed line
+reads "signed out" for an OAuth account and "key rejected" for an API key (`RowVM.needsLoginText`),
+in amber with a person-badge glyph. It carries one trailing `Tokens.accent` action, "Sign in again",
+which opens the add panel preset to the row's provider. Signing in or pasting a key for the same
+email replaces the stored credential in place. `.failed` says "unavailable — retrying" and has no action,
 because nothing the user can do will fix it sooner.
 
 ### Add-account email suggestions

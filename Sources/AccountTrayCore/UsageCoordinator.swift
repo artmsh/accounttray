@@ -45,6 +45,13 @@ public enum FetchFailure {
         case let e as ClaudeProvider.ProviderError:
             if case .refreshRejected = e { return true }
             return false
+        case is CodexProvider.ProviderError:
+            // Both cases are thrown only after `auth.json` and a refresh have been tried.
+            return true
+        case APIKeyError.invalidKey:
+            return true
+        case DeepSeekProvider.ProviderError.http(let status):
+            return status == 401 || status == 403
         default:
             return false
         }

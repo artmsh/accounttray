@@ -328,6 +328,13 @@ struct RowVM {
         /// refresh may clear on its own.
         case needsLogin
     }
+    /// What a `.needsLogin` row says: an OAuth grant is signed out, a pasted key was rejected.
+    static func needsLoginText(_ provider: ProviderID) -> String {
+        switch provider {
+        case .claude, .codex, .gemini: return "signed out"
+        case .deepseek, .anthropicAPI, .openaiAPI, .openrouter, .vercelAIGateway: return "key rejected"
+        }
+    }
     struct WindowVM: Identifiable {
         let id = UUID()
         let label: String

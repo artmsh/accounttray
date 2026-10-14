@@ -251,7 +251,7 @@ struct CompactAccountRow: View {
                 HStack(spacing: 4) {
                     Image(systemName: "person.crop.circle.badge.exclamationmark")
                         .font(.system(size: 10))
-                    Text("signed out")
+                    Text(RowVM.needsLoginText(account.provider))
                 }
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundStyle(t.amber)
