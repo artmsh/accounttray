@@ -323,6 +323,10 @@ struct RowVM {
         /// Anthropic or OpenAI key, an OpenRouter key that is not a management key. It is an
         /// account in good standing, so it must not read as `.failed`.
         case unavailable
+        /// The stored grant is dead or was minted by the wrong client: only a new sign-in brings
+        /// the row back (`FetchFailure.needsLogin`). Distinct from `.failed`, which the next
+        /// refresh may clear on its own.
+        case needsLogin
     }
     struct WindowVM: Identifiable {
         let id = UUID()
@@ -396,8 +400,8 @@ struct RowVM {
             buckets = []; staticLimits = []; extra = nil; extraLimit = nil
             extraSpending = false; extraLabel = "Extra"; extraIsOverage = true; notes = []
             credits = nil; renews = nil; resetCreditCount = nil; resetCreditText = nil
-        case .failure:
-            kind = .failed; plan = nil
+        case .failure(let error):
+            kind = FetchFailure.needsLogin(error) ? .needsLogin : .failed; plan = nil
             windows = []; primaryReset = nil
             buckets = []; staticLimits = []; extra = nil; extraLimit = nil
             extraSpending = false; extraLabel = "Extra"; extraIsOverage = true; notes = []

@@ -394,8 +394,10 @@ an API key.
 ### row view-model (`RowVM`)
 
 The mapping from a `UsageReport` (or a failure, or nothing yet) to the fields one popover row draws,
-including its `kind`: `loading`, `failed`, `windowed`, `buckets`, `balance`, `spend`, `unavailable`.
-A `.failed` row reads "unavailable — re-login"; `.unavailable` is its opposite — a working account
+including its `kind`: `loading`, `failed`, `needsLogin`, `windowed`, `buckets`, `balance`, `spend`,
+`unavailable`. A `.failed` row reads "unavailable — retrying" and waits for the next refresh. A
+`.needsLogin` row reads "signed out" and offers "Sign in again", because only a new grant fixes it
+(`FetchFailure.needsLogin`). `.unavailable` is the opposite of both — a working account
 whose row prints a [usage-unavailable](#usage-unavailable) sentence — and the two must never be
 confused. For a money row the kind is picked in falling order of what the row can actually say: a
 balance wins the collapsed line; failing that, a key that carries a note and has spent nothing yet

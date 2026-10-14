@@ -78,11 +78,18 @@ public struct GeminiCred: Codable, Sendable, Equatable {
     /// The OAuth client that minted this grant — a refresh must present the same one. `nil` is a
     /// credential stored before AccountTray signed in with Antigravity's client: Gemini CLI's.
     public var clientID: String?
+    /// The Code Assist project `loadCodeAssist` reports (`cloudaicompanionProject`). Stored so a
+    /// reader of the vault item (switchyard) can call `generateContent` without a `loadCodeAssist`
+    /// of its own; `nil` until the account's first successful fetch.
+    public var project: String?
+    /// The plan label shown on the row ("Pro", "Free"), from the same `loadCodeAssist` call.
+    public var tier: String?
     public init(accessToken: String, refreshToken: String, idToken: String,
-                expiryDate: Int64, scope: String, tokenType: String, clientID: String? = nil) {
+                expiryDate: Int64, scope: String, tokenType: String, clientID: String? = nil,
+                project: String? = nil, tier: String? = nil) {
         self.accessToken = accessToken; self.refreshToken = refreshToken; self.idToken = idToken
         self.expiryDate = expiryDate; self.scope = scope; self.tokenType = tokenType
-        self.clientID = clientID
+        self.clientID = clientID; self.project = project; self.tier = tier
     }
 }
 

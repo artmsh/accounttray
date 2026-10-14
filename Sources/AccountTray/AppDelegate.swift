@@ -234,6 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menuVC = NSHostingController(
             rootView: MenuView(model: model,
                                onOpenPanel: { [weak self] mode in self?.openSettings(mode: mode) },
+                               onSignInAgain: { [weak self] p in self?.openSettings(mode: .add, provider: p) },
                                onOpenStats: { [weak self] in self?.openStats() },
                                onContentSize: { [weak pop] size in
                                    // Hop to the next main-loop turn: the report comes out of a

@@ -52,6 +52,8 @@ private struct WindowHeightSetter: NSViewRepresentable {
 struct MenuView: View {
     @ObservedObject var model: StatusModel
     var onOpenPanel: (StatusModel.WindowMode) -> Void = { _ in }
+    /// Opens the add panel on this provider, for a row whose grant only a new sign-in can fix.
+    var onSignInAgain: (ProviderID) -> Void = { _ in }
     var onOpenStats: () -> Void = {}
     /// Reports the size this view just laid itself out at, so `NSPopover` can be given a size of
     /// its own (see `AppDelegate.setupStatusItem`). A plain closure, not a notification or a
@@ -179,7 +181,8 @@ struct MenuView: View {
                             onToggle: { model.toggleExpand(a) },
                             onUse: { model.requestSwitch(a) },
                             onManage: { openManage(a.provider) },
-                            onSignOut: { model.requestSignOut(a) })
+                            onSignOut: { model.requestSignOut(a) },
+                            onSignInAgain: { onSignInAgain(a.provider) })
                     }
                     if gi < present.count - 1 {
                         Rectangle().fill(t.hair).frame(height: 0.5).padding(.vertical, 4)

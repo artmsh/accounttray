@@ -12,8 +12,8 @@ final class RowVMAPIKeyTests: XCTestCase {
 
     func testPlainKeyThatCannotReportUsageIsNotAnErrorRow() {
         // A valid Anthropic key with no admin rights: an account in good standing that simply has
-        // nothing to meter. `.failed` would read "unavailable — re-login", which is a lie and
-        // sends the user to re-add a key that is perfectly fine.
+        // nothing to meter. `.failed` would read "unavailable — retrying", which is a lie
+        // about an account that is perfectly fine.
         let r = vm(.anthropicAPI, UsageReport(unavailable: [UsageUnavailable(.usage, .requiresAdminKey)]))
         XCTAssertEqual(r.kind, .unavailable)
         XCTAssertEqual(r.notes, ["Usage needs an admin API key"])

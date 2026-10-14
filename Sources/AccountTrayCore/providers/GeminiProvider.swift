@@ -11,6 +11,9 @@ public struct GeminiProvider: Provider {
         /// Every quota RPC answered 403. A grant minted by another OAuth client (Gemini CLI, which
         /// older builds signed in with) reads the plan but never the quota; signing in again fixes it.
         case quotaDenied
+        /// A credential with no `clientID` was minted by Gemini CLI's client, which older builds
+        /// signed in with. Every quota and generate RPC answers it 403, so it is not fetched at all.
+        case legacyGrant
     }
 
     public let id = ProviderID.gemini
@@ -24,7 +27,8 @@ public struct GeminiProvider: Provider {
 
     public func fetchUsage(_ cred: Credential, account: Account) async throws -> UsageReport {
         guard case let .gemini(original) = cred else { return UsageReport() }
-        let c = try await usableCredential(original, account: account)
+        guard original.clientID != nil else { throw ProviderError.legacyGrant }
+        var c = try await usableCredential(original, account: account)
         let h = ["Authorization": "Bearer \(c.accessToken)", "Content-Type": "application/json",
                  "User-Agent": "antigravity"]
         let (summaryData, summaryStatus) = try await http.send(HTTPRequest(method: "POST",
@@ -38,6 +42,7 @@ public struct GeminiProvider: Provider {
         // A 401 here is a dead token, not an account without quota — the row must read as failed.
         guard lStatus == 200 else { throw ProviderError.http(lStatus) }
         let load = try GeminiQuotaParser.parseLoad(lData)
+        storeLoad(load, into: &c, account: account)
         var windows: [Window] = summary ?? []
         var buckets: [Bucket] = []
         if summary == nil {
@@ -85,12 +90,29 @@ public struct GeminiProvider: Provider {
         if fresh.refreshToken.isEmpty { fresh.refreshToken = c.refreshToken }
         if fresh.idToken.isEmpty { fresh.idToken = c.idToken }
         if fresh.scope.isEmpty { fresh.scope = c.scope }
+        // Nor does it know the Code Assist project; dropping it here would erase it from the
+        // vault item on every hourly refresh.
+        fresh.project = c.project
+        fresh.tier = c.tier
         do { try pool?.save(.gemini(fresh), for: account) }
         catch {
             NSLog("antigravity: could not store the refreshed credential for %@: %@ — the next fetch refreshes again",
                   account.poolKey, String(describing: error))
         }
         return fresh
+    }
+
+    /// Records the project and plan `loadCodeAssist` just reported, writing the credential back
+    /// only when either changed — once per account, then again only if Google moves it.
+    private func storeLoad(_ load: GeminiLoad, into c: inout GeminiCred, account: Account) {
+        let project = load.project ?? c.project, tier = load.tier ?? c.tier
+        guard project != c.project || tier != c.tier else { return }
+        c.project = project; c.tier = tier
+        do { try pool?.save(.gemini(c), for: account) }
+        catch {
+            NSLog("antigravity: could not store the Code Assist project for %@: %@",
+                  account.poolKey, String(describing: error))
+        }
     }
 
     /// Optional secondary panel: GCP-project static RPM/RPD/TPM/TPD ceilings,

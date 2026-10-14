@@ -14,6 +14,7 @@ struct CompactAccountRow: View {
     var onUse: () -> Void = {}
     var onManage: () -> Void = {}
     var onSignOut: () -> Void = {}
+    var onSignInAgain: () -> Void = {}
 
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
@@ -240,11 +241,27 @@ struct CompactAccountRow: View {
                 HStack(spacing: 4) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 10))
-                    Text("unavailable — re-login")
+                    Text("unavailable — retrying")
                 }
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundStyle(t.amber)
                 Spacer(minLength: 0)
+
+            case .needsLogin:
+                HStack(spacing: 4) {
+                    Image(systemName: "person.crop.circle.badge.exclamationmark")
+                        .font(.system(size: 10))
+                    Text("signed out")
+                }
+                .font(.system(size: 10.5, design: .monospaced))
+                .foregroundStyle(t.amber)
+                Spacer(minLength: 0)
+                Button(action: onSignInAgain) {
+                    Text("Sign in again").font(.system(size: 11, weight: .medium))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(t.accent)
+                .accessibilityIdentifier("signInAgain")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -298,7 +315,7 @@ struct AccountDetail: View {
                 if !vm.staticLimits.isEmpty {
                     staticLimits(t, vm.staticLimits)
                 }
-            case .balance, .spend, .unavailable, .loading, .failed:
+            case .balance, .spend, .unavailable, .loading, .failed, .needsLogin:
                 EmptyView()
             }
 

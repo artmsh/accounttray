@@ -109,6 +109,38 @@ changes.
   its keys: the vault is asked once per launch, and a key changed upstream is picked up by a
   restart.
 
+## Consumer contract
+
+Other programs read AccountTray's vault items directly. `switchyard` serves router traffic from the
+`codex` and `gemini` (Antigravity) items. It writes refreshed Codex tokens back, and keeps refreshed
+Antigravity tokens in its own memory.
+For those two kinds, the item name, the tag and the field names below are an interface, pinned by
+`vaultItemShapeIsAConsumerContract` in `KeychainPoolTests`. Renaming any of them breaks the reader
+silently, so a change here needs a matching change in every consumer first.
+
+Each item is named `accounttray/<provider>:<email>` (`VaultSecretStore.itemName` over
+`Account.poolKey`), is of type login, and holds this JSON in its password field:
+
+```json
+{"tag": "<provider>", "v": { ...fields... }}
+```
+
+| Tag | Field | Meaning |
+|---|---|---|
+| `codex` | `accessToken`, `idToken`, `refreshToken` | ChatGPT OAuth tokens. The refresh token rotates, so a consumer that refreshes must write the new pair back to the item, as switchyard does. |
+| | `accountId` | ChatGPT account id, sent as the `ChatGPT-Account-Id` header |
+| | `lastRefresh` | RFC 3339, carried verbatim from Codex's `auth.json` |
+| `gemini` | `accessToken`, `refreshToken`, `idToken`, `scope`, `tokenType` | Google OAuth grant. The refresh token does **not** rotate, so any reader may refresh. |
+| | `expiryDate` | access-token expiry in **milliseconds** since the epoch |
+| | `clientID` | the OAuth client that minted the grant, which a refresh must present. Absent means a grant from Gemini CLI's client (older builds). Every Code Assist RPC answers it 403, and AccountTray shows the row as *Sign in again*. |
+| | `project` | Code Assist project from `loadCodeAssist` (`cloudaicompanionProject`). Absent until the account's first fetch, so a reader must fall back to calling `loadCodeAssist` itself. |
+| | `tier` | plan label as the row shows it (`Pro`, `Free`). Absent until the first fetch. |
+
+The tag is `gemini` although the UI says Antigravity, because renaming it would orphan every stored
+account. Optional fields are omitted from the JSON, never written as `null`. AccountTray writes an
+item at sign-in, after every token refresh, and when `loadCodeAssist` reports a different `project`
+or `tier`.
+
 ## Tests
 
 `swift test` covers the crypto against independently computed vectors, and the whole store against

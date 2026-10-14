@@ -168,9 +168,10 @@ private func codexLogDB(body: String) throws -> (path: String, cleanup: () -> Vo
     #expect(!http.seen.contains(whamResetCredits))
 }
 
-/// Unexpired, so the provider fetches without a refresh round-trip.
+/// Unexpired, so the provider fetches without a refresh round-trip; minted by Antigravity's client.
 private let geminiCred = Credential.gemini(GeminiCred(
-    accessToken: "t", refreshToken: "r", idToken: "i", expiryDate: .max / 2, scope: "", tokenType: "Bearer"))
+    accessToken: "t", refreshToken: "r", idToken: "i", expiryDate: .max / 2, scope: "", tokenType: "Bearer",
+    clientID: OAuthBuilders.antigravityClientID))
 
 private let googleToken = "https://oauth2.googleapis.com/token"
 private let loadCodeAssist = "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
@@ -204,7 +205,7 @@ private let availableModels = "https://cloudcode-pa.googleapis.com/v1internal:fe
     let http = StubHTTPClient()
     http.responses[googleToken] = .init(status: 400, body: Data(#"{"error":"invalid_grant"}"#.utf8))
     let expired = GeminiCred(accessToken: "stale", refreshToken: "r", idToken: "", expiryDate: 1,
-                             scope: "", tokenType: "Bearer")
+                             scope: "", tokenType: "Bearer", clientID: OAuthBuilders.antigravityClientID)
     await #expect(throws: GeminiProvider.ProviderError.refreshRejected(400)) {
         _ = try await GeminiProvider(http: http).fetchUsage(.gemini(expired),
                                                             account: Account(provider: .gemini, email: "a@x"))
@@ -231,6 +232,67 @@ private let availableModels = "https://cloudcode-pa.googleapis.com/v1internal:fe
     await #expect(throws: GeminiProvider.ProviderError.http(401)) {
         _ = try await GeminiProvider(http: http).fetchUsage(geminiCred, account: Account(provider: .gemini, email: "a@x"))
     }
+}
+
+/// A grant fetched once records the Code Assist project and plan in the stored credential, so a
+/// reader of the vault item (switchyard) needs no `loadCodeAssist` of its own. An account stored
+/// before this existed gains them on its next fetch.
+@Test func antigravityBackfillsProjectAndTierIntoTheStoredGrant() async throws {
+    let http = StubHTTPClient()
+    http.responses[loadCodeAssist] = .init(status: 200, body: Data(Fixtures.geminiLoad.utf8))
+    http.responses[quotaSummary] = .init(status: 200, body: Data(Fixtures.antigravityQuotaSummary.utf8))
+    let pool = KeychainPool(store: InMemorySecretStore())
+    let acc = Account(provider: .gemini, email: "a@x")
+    _ = try await GeminiProvider(http: http, pool: pool).fetchUsage(geminiCred, account: acc)
+    guard case .gemini(let stored)? = pool.load(for: acc) else { Issue.record("not stored"); return }
+    #expect(stored.project == "gen-lang-client-123")
+    #expect(stored.tier == "Free")
+    #expect(stored.accessToken == "t")
+}
+
+/// A refresh rebuilds the credential from Google's token response, which knows nothing of the
+/// project. Without the carry-over every hourly refresh would erase it from the vault item.
+@Test func antigravityRefreshKeepsTheStoredProject() async throws {
+    let http = StubHTTPClient()
+    http.responses[googleToken] = .init(status: 200,
+        body: Data(#"{"access_token":"fresh","expires_in":3600,"token_type":"Bearer"}"#.utf8))
+    // loadCodeAssist omits the project this time; the stored one must survive regardless.
+    http.responses[loadCodeAssist] = .init(status: 200, body: Data(#"{"currentTier":{"id":"free-tier"}}"#.utf8))
+    http.responses[quotaSummary] = .init(status: 200, body: Data(Fixtures.antigravityQuotaSummary.utf8))
+    let pool = KeychainPool(store: InMemorySecretStore())
+    let acc = Account(provider: .gemini, email: "a@x")
+    let expired = GeminiCred(accessToken: "stale", refreshToken: "r", idToken: "i", expiryDate: 1,
+                             scope: "s", tokenType: "Bearer", clientID: OAuthBuilders.antigravityClientID,
+                             project: "proj-1", tier: "Pro")
+    _ = try await GeminiProvider(http: http, pool: pool).fetchUsage(.gemini(expired), account: acc)
+    guard case .gemini(let stored)? = pool.load(for: acc) else { Issue.record("not stored"); return }
+    #expect(stored.accessToken == "fresh")
+    #expect(stored.project == "proj-1")
+    #expect(stored.tier == "Free")
+}
+
+/// A grant from Gemini CLI's client (`clientID == nil`) is never fetched: every RPC would 403.
+@Test func antigravityLegacyGrantIsNotFetched() async {
+    let http = StubHTTPClient()
+    let legacy = GeminiCred(accessToken: "t", refreshToken: "r", idToken: "i", expiryDate: .max / 2,
+                            scope: "", tokenType: "Bearer")
+    await #expect(throws: GeminiProvider.ProviderError.legacyGrant) {
+        _ = try await GeminiProvider(http: http).fetchUsage(.gemini(legacy), account: Account(provider: .gemini, email: "a@x"))
+    }
+    #expect(http.seen.isEmpty)
+}
+
+/// Only the failures a new sign-in fixes read as "sign in again"; a transient one does not.
+@Test func fetchFailureNeedsLoginOnlyForDeadGrants() {
+    #expect(FetchFailure.needsLogin(GeminiProvider.ProviderError.legacyGrant))
+    #expect(FetchFailure.needsLogin(GeminiProvider.ProviderError.refreshRejected(400)))
+    #expect(FetchFailure.needsLogin(GeminiProvider.ProviderError.quotaDenied))
+    #expect(FetchFailure.needsLogin(GeminiProvider.ProviderError.http(401)))
+    #expect(FetchFailure.needsLogin(ClaudeProvider.ProviderError.refreshRejected(401)))
+    #expect(FetchFailure.needsLogin(CoordinatorError.noCredential))
+    #expect(!FetchFailure.needsLogin(GeminiProvider.ProviderError.http(503)))
+    #expect(!FetchFailure.needsLogin(ClaudeProvider.ProviderError.http(500)))
+    #expect(!FetchFailure.needsLogin(URLError(.notConnectedToInternet)))
 }
 
 /// Credentials stored by older builds have no `clientID` key; they must still decode.

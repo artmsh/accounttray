@@ -728,8 +728,19 @@ footer. The panel's `key`-glyph note in `Tokens.text3` is for the rows whose col
 showing something else — a `.spend` or `.balance` row that also has a sentence to make, such as an
 OpenRouter inference key with spend on it. Deliberately the least conspicuous line
 in the row: nothing is broken, nothing will change until the user swaps the key, and it must not be
-mistaken for the amber `.failed` row ("unavailable — re-login"), which asks for action of a kind this
-one does not.
+mistaken for the amber `.failed` row ("unavailable — retrying"), which reports trouble of a kind
+this one does not.
+
+### The sign-in-again line
+
+A row whose grant only a new sign-in can fix (`RowVM.Kind.needsLogin`, chosen by
+`FetchFailure.needsLogin`) is a different state from `.failed`, which the next refresh may clear by
+itself: a rejected refresh token, an Antigravity grant minted by Gemini CLI's client
+(`clientID == nil`), a quota that every RPC denies, or a dead token. The collapsed line reads "signed
+out" in amber with a person-badge glyph, and carries one trailing `Tokens.accent` action, "Sign in
+again". The action opens the add panel preset to the row's provider, and a sign-in to the same email
+replaces the stored grant in place. `.failed` says "unavailable — retrying" and has no action,
+because nothing the user can do will fix it sooner.
 
 ### Add-account email suggestions
 
