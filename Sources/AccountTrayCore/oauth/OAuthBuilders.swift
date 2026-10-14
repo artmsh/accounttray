@@ -89,31 +89,67 @@ public enum OAuthBuilders {
             body: Data(form.utf8))
     }
 
-    // --- Gemini (loopback, NO PKCE — matches CLI) ---
-    public static let geminiClientID = "681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j.apps.googleusercontent.com"
-    public static let geminiClientSecret = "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"
-    static let geminiScopes = ["https://www.googleapis.com/auth/cloud-platform",
-                               "https://www.googleapis.com/auth/userinfo.email",
-                               "https://www.googleapis.com/auth/userinfo.profile"]
+    // --- Antigravity (loopback, no PKCE) ---
+    // AccountTray signs in with Antigravity's own desktop OAuth client and owns the grant: the
+    // quota RPCs answer PERMISSION_DENIED to any other client's token, and borrowing agy's Keychain
+    // item tied every account to whichever one `agy` was signed in as. Google has banned accounts
+    // for third-party use of this client — an accepted, recorded risk (wiki: "antigravity provider
+    // boundary").
+    public static let antigravityClientID = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
+    public static let antigravityClientSecret = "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"
+    public static let antigravityCallbackPath = "/oauth-callback"
+    static let antigravityScopes = ["https://www.googleapis.com/auth/cloud-platform",
+                                    "https://www.googleapis.com/auth/userinfo.email",
+                                    "https://www.googleapis.com/auth/userinfo.profile",
+                                    "https://www.googleapis.com/auth/cclog",
+                                    "https://www.googleapis.com/auth/experimentsandconfigs"]
 
-    public static func geminiAuthorize(port: Int, state: String) -> URL {
+    /// `prompt=consent` is load-bearing: Google issues a refresh token only on a consent, so an
+    /// account that already consented to this client would otherwise get a one-hour login.
+    /// `loginHint` preselects the account in Google's chooser; the email is still checked after the
+    /// exchange, since the user can pick another one.
+    public static func antigravityAuthorize(port: Int, state: String, loginHint: String? = nil) -> URL {
         var c = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
-        c.queryItems = [
+        c.queryItems = (loginHint.map { [URLQueryItem(name: "login_hint", value: $0)] } ?? []) + [
             .init(name: "response_type", value: "code"),
-            .init(name: "client_id", value: geminiClientID),
-            .init(name: "redirect_uri", value: "http://localhost:\(port)/oauth2callback"),
-            .init(name: "scope", value: geminiScopes.joined(separator: " ")),
+            .init(name: "client_id", value: antigravityClientID),
+            .init(name: "redirect_uri", value: "http://localhost:\(port)\(antigravityCallbackPath)"),
+            .init(name: "scope", value: antigravityScopes.joined(separator: " ")),
             .init(name: "access_type", value: "offline"),
+            .init(name: "prompt", value: "consent"),
             .init(name: "state", value: state),
         ]
         return c.url!
     }
 
-    public static func geminiTokenExchange(code: String, port: Int) -> HTTPRequest {
-        let form = ["code=\(code)", "client_id=\(geminiClientID)",
-                    "client_secret=\(geminiClientSecret)",
-                    "redirect_uri=http://localhost:\(port)/oauth2callback",
-                    "grant_type=authorization_code"].joined(separator: "&")
+    public static func antigravityTokenExchange(code: String, port: Int) -> HTTPRequest {
+        googleTokenRequest(["code": code, "client_id": antigravityClientID,
+                            "client_secret": antigravityClientSecret,
+                            "redirect_uri": "http://localhost:\(port)\(antigravityCallbackPath)",
+                            "grant_type": "authorization_code"])
+    }
+
+    // --- Gemini CLI (legacy) ---
+    // No longer used to sign in. Kept so a credential minted by an older build (`clientID == nil`)
+    // can still be refreshed by the client that issued it.
+    public static let geminiClientID = "681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j.apps.googleusercontent.com"
+    public static let geminiClientSecret = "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"
+
+    /// A Google refresh must present the client that minted the grant; any other is `invalid_client`.
+    public static func googleRefresh(refreshToken: String, clientID: String?) -> HTTPRequest {
+        let antigravity = clientID == antigravityClientID
+        return googleTokenRequest([
+            "refresh_token": refreshToken, "grant_type": "refresh_token",
+            "client_id": antigravity ? antigravityClientID : geminiClientID,
+            "client_secret": antigravity ? antigravityClientSecret : geminiClientSecret])
+    }
+
+    private static func googleTokenRequest(_ fields: [String: String]) -> HTTPRequest {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        let form = fields.sorted { $0.key < $1.key }
+            .map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0.value)" }
+            .joined(separator: "&")
         return HTTPRequest(method: "POST",
             url: URL(string: "https://oauth2.googleapis.com/token")!,
             headers: ["Content-Type": "application/x-www-form-urlencoded"],

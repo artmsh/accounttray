@@ -102,7 +102,13 @@ final class StatusModel: ObservableObject {
     /// creating a second row.
     func addAccount(_ a: Account) {
         if let i = config.accounts.firstIndex(where: { $0.poolKey == a.poolKey }) {
-            if config.accounts[i] != a { config.accounts[i] = a; persist() }
+            // Signing in again replaces the credential, not the hand-edited config: the add flow
+            // knows nothing of a label, gcpProject or baseURL, so it must not wipe them.
+            var merged = a
+            merged.label = a.label ?? config.accounts[i].label
+            merged.gcpProject = a.gcpProject ?? config.accounts[i].gcpProject
+            merged.baseURL = a.baseURL ?? config.accounts[i].baseURL
+            if config.accounts[i] != merged { config.accounts[i] = merged; persist() }
         } else {
             config.accounts.append(a)
             persist()

@@ -75,10 +75,14 @@ public struct GeminiCred: Codable, Sendable, Equatable {
     public var expiryDate: Int64    // ms epoch
     public var scope: String
     public var tokenType: String
+    /// The OAuth client that minted this grant — a refresh must present the same one. `nil` is a
+    /// credential stored before AccountTray signed in with Antigravity's client: Gemini CLI's.
+    public var clientID: String?
     public init(accessToken: String, refreshToken: String, idToken: String,
-                expiryDate: Int64, scope: String, tokenType: String) {
+                expiryDate: Int64, scope: String, tokenType: String, clientID: String? = nil) {
         self.accessToken = accessToken; self.refreshToken = refreshToken; self.idToken = idToken
         self.expiryDate = expiryDate; self.scope = scope; self.tokenType = tokenType
+        self.clientID = clientID
     }
 }
 

@@ -29,7 +29,8 @@ public enum OAuthFlows {
     /// - Note: `refresh_token` is deliberately optional. Google only returns one on the *first*
     ///   consent for a client, so rejecting a response without it would break every re-login of
     ///   an already-consented account.
-    public static func geminiCred(fromTokenJSON data: Data, nowMs: Int64) -> GeminiCred? {
+    public static func geminiCred(fromTokenJSON data: Data, nowMs: Int64,
+                                  clientID: String? = nil) -> GeminiCred? {
         guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let at = o["access_token"] as? String else { return nil }
         // Gemini CLI's creds file carries `expiry_date` (ms epoch); Google's token endpoint
@@ -50,7 +51,8 @@ public enum OAuthFlows {
             idToken: (o["id_token"] as? String) ?? "",
             expiryDate: expiry,
             scope: (o["scope"] as? String) ?? "",
-            tokenType: (o["token_type"] as? String) ?? "Bearer")
+            tokenType: (o["token_type"] as? String) ?? "Bearer",
+            clientID: clientID)
     }
 
     public static func codexCred(fromTokenJSON data: Data, lastRefresh: String) -> CodexCred? {

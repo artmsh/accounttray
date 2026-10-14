@@ -18,14 +18,16 @@ it logs into non-interactively at launch with a password read from a file — th
 | The app's own pool (`dev.corevector.accounttray`) — every account, every refresh | AccountTray | **Vault. No keychain, no prompt.** |
 | Which Claude account is active, every refresh | Claude CLI | **`~/.claude.json`. No keychain, no prompt** — after the first detection seeds AccountTray's own record |
 | `Claude Code-credentials`, on a Claude switch, near token expiry, or when the two markers disagree | Claude CLI | Keychain, **through `/usr/bin/security`: no prompt** |
-| `gemini` / `antigravity` (agy's Google grant), every Antigravity refresh | agy | Keychain, **through `/usr/bin/security`: no prompt** |
 
-The other tools' items cannot move: the Claude CLI and agy read them from the Keychain and nowhere
-else. "Always Allow" does **not** stick for them, even on a stably signed build. Both owners save
-with `security add-generic-password -U`, which resets the item's *partition list* to `apple-tool:`
-and drops the `teamid:` partition that "Always Allow" added. agy does this on every hourly Google
-token refresh, so every AccountTray read after a rotation asked for the login password again (#28).
-AccountTray therefore reads and writes these items through `/usr/bin/security` too
+Antigravity is not in this table: AccountTray owns its Google grants, so they live in the pool
+like every other account, and `agy`'s Keychain item is never read.
+
+The Claude CLI's item cannot move: the CLI reads it from the Keychain and nowhere else. "Always
+Allow" does **not** stick for it, even on a stably signed build. The CLI saves with
+`security add-generic-password -U`, which resets the item's *partition list* to `apple-tool:` and
+drops the `teamid:` partition that "Always Allow" added, so every AccountTray read after a save
+asked for the login password again (#28).
+AccountTray therefore reads and writes that item through `/usr/bin/security` too
 (`SecurityCLISecretStore`). That tool is on the item's ACL and inside `apple-tool:` after every save
 by the owner. Secrets travel on stdout and stdin, never in argv.
 

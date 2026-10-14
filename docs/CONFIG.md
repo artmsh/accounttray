@@ -36,9 +36,12 @@ never called.
 ### Antigravity
 
 Antigravity is Google's replacement for Gemini CLI. The account stays stored under the `gemini`
-provider id (config, pool key, alert state), so existing accounts carry over. On macOS AccountTray
-prefers the access token that `agy` owns and rotates in its `gemini` / `antigravity` Keychain item;
-it never refreshes or writes that grant. The older pooled credential remains a compatibility fallback.
+provider id (config, pool key, alert state), so existing accounts carry over. AccountTray signs in
+with Antigravity's own OAuth client and owns the grant: it refreshes the token and stores it in its
+pool, and never reads `agy`'s sign-in or launches `agy`, so any number of accounts work whether or
+not `agy` is installed. Google has banned accounts for third-party use of that client; that risk is
+accepted. An account signed in by an older build holds a Gemini CLI grant, which reads the plan
+but is refused every quota call. Its row reads as failed until it is signed in again.
 
 **Project quota (optional, `config.json` only).** Set `gcpProject` on an Antigravity account entry
 to add a static RPM/RPD/TPM/TPD panel — GCP-project ceilings from `serviceusage.googleapis.com`,

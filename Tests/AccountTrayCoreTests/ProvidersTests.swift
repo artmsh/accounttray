@@ -168,8 +168,77 @@ private func codexLogDB(body: String) throws -> (path: String, cleanup: () -> Vo
     #expect(!http.seen.contains(whamResetCredits))
 }
 
+/// Unexpired, so the provider fetches without a refresh round-trip.
 private let geminiCred = Credential.gemini(GeminiCred(
-    accessToken: "t", refreshToken: "r", idToken: "i", expiryDate: 0, scope: "", tokenType: "Bearer"))
+    accessToken: "t", refreshToken: "r", idToken: "i", expiryDate: .max / 2, scope: "", tokenType: "Bearer"))
+
+private let googleToken = "https://oauth2.googleapis.com/token"
+private let loadCodeAssist = "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
+private let quotaSummary = "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
+private let availableModels = "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels"
+
+/// An expired grant is refreshed by AccountTray itself and the new token is written back to the
+/// pool, keeping the refresh token (Google's refresh response carries none) and the minting client.
+@Test func antigravityRefreshesExpiredGrantAndStoresIt() async throws {
+    let http = StubHTTPClient()
+    http.responses[googleToken] = .init(status: 200,
+        body: Data(#"{"access_token":"fresh","expires_in":3600,"token_type":"Bearer"}"#.utf8))
+    http.responses[loadCodeAssist] = .init(status: 200, body: Data(Fixtures.geminiLoad.utf8))
+    http.responses[quotaSummary] = .init(status: 200, body: Data(Fixtures.antigravityQuotaSummary.utf8))
+    let pool = KeychainPool(store: InMemorySecretStore())
+    let acc = Account(provider: .gemini, email: "a@x")
+    let expired = GeminiCred(accessToken: "stale", refreshToken: "r", idToken: "i", expiryDate: 1,
+                             scope: "s", tokenType: "Bearer", clientID: OAuthBuilders.antigravityClientID)
+    let report = try await GeminiProvider(http: http, pool: pool).fetchUsage(.gemini(expired), account: acc)
+    #expect(report.windows.count == 4)
+    #expect(http.seen.first == googleToken)
+    guard case .gemini(let stored)? = pool.load(for: acc) else { Issue.record("not stored"); return }
+    #expect(stored.accessToken == "fresh")
+    #expect(stored.refreshToken == "r")
+    #expect(stored.idToken == "i")
+    #expect(stored.clientID == OAuthBuilders.antigravityClientID)
+    #expect(stored.expiryDate > Int64(Date().timeIntervalSince1970 * 1000))
+}
+
+@Test func antigravityRejectedRefreshFailsTheRow() async {
+    let http = StubHTTPClient()
+    http.responses[googleToken] = .init(status: 400, body: Data(#"{"error":"invalid_grant"}"#.utf8))
+    let expired = GeminiCred(accessToken: "stale", refreshToken: "r", idToken: "", expiryDate: 1,
+                             scope: "", tokenType: "Bearer")
+    await #expect(throws: GeminiProvider.ProviderError.refreshRejected(400)) {
+        _ = try await GeminiProvider(http: http).fetchUsage(.gemini(expired),
+                                                            account: Account(provider: .gemini, email: "a@x"))
+    }
+    #expect(!http.seen.contains(loadCodeAssist))
+}
+
+/// A grant from Gemini CLI's client reads the plan but gets 403 from every quota RPC. That is a
+/// login to redo, not an account with no quota — so the row fails instead of rendering empty.
+@Test func antigravityQuotaDeniedEverywhereFailsTheRow() async {
+    let http = StubHTTPClient()
+    let denied = Data(#"{"error":{"code":403,"status":"PERMISSION_DENIED"}}"#.utf8)
+    http.responses[quotaSummary] = .init(status: 403, body: denied)
+    http.responses[availableModels] = .init(status: 403, body: denied)
+    http.responses[loadCodeAssist] = .init(status: 200, body: Data(#"{"currentTier":{"id":"free-tier"}}"#.utf8))
+    await #expect(throws: GeminiProvider.ProviderError.quotaDenied) {
+        _ = try await GeminiProvider(http: http).fetchUsage(geminiCred, account: Account(provider: .gemini, email: "a@x"))
+    }
+}
+
+@Test func antigravityDeadTokenFailsTheRow() async {
+    let http = StubHTTPClient()
+    http.responses[loadCodeAssist] = .init(status: 401, body: Data())
+    await #expect(throws: GeminiProvider.ProviderError.http(401)) {
+        _ = try await GeminiProvider(http: http).fetchUsage(geminiCred, account: Account(provider: .gemini, email: "a@x"))
+    }
+}
+
+/// Credentials stored by older builds have no `clientID` key; they must still decode.
+@Test func geminiCredWithoutClientIDStillDecodes() throws {
+    let old = Data(#"{"accessToken":"a","refreshToken":"r","idToken":"i","expiryDate":1,"scope":"","tokenType":"Bearer"}"#.utf8)
+    let cred = try JSONDecoder().decode(GeminiCred.self, from: old)
+    #expect(cred.clientID == nil)
+}
 
 @Test func geminiProviderChainsLoadThenQuota() async throws {
     let http = StubHTTPClient()
@@ -210,18 +279,6 @@ private let geminiCred = Credential.gemini(GeminiCred(
     let windows = GeminiQuotaParser.parseAvailableModels(data)
     #expect(windows.map(\.label) == ["5h Gemini", "5h Claude + GPT"])
     #expect(windows.map(\.usedPercent) == [70, 40])
-}
-
-@Test func antigravityCredentialDecodesGoKeyringEnvelope() throws {
-    let store = InMemorySecretStore()
-    let payload = Data(#"{"token":{"access_token":"native","refresh_token":"never-read","token_type":"Bearer","expiry":"2026-09-15T20:00:00Z"},"id_token":"header.payload.sig","auth_method":"oauth"}"#.utf8)
-    let wrapped = Data(("go-keyring-base64:" + payload.base64EncodedString()).utf8)
-    try store.set(wrapped, service: AntigravityCredentialSource.service,
-                  account: AntigravityCredentialSource.account)
-    let credential = try #require(AntigravityCredentialSource(store: store).read())
-    #expect(credential.accessToken == "native")
-    #expect(credential.idToken == "header.payload.sig")
-    #expect(credential.expiry == DateParse.iso("2026-09-15T20:00:00Z"))
 }
 
 @Test func geminiProviderFetchesStaticLimitsWhenGcpProjectSet() async throws {

@@ -7,7 +7,20 @@ final class LoginController {
     let pool = KeychainPool(store: AppEnv.secretStore)
     let http = URLSessionHTTPClient()
 
-    enum LoginError: Error { case cancelled, exchangeFailed, stateMismatch, notAnAPIKeyProvider }
+    enum LoginError: Error, CustomStringConvertible {
+        case cancelled, exchangeFailed, stateMismatch, notAnAPIKeyProvider
+        case wrongAccount(String)
+
+        var description: String {
+            switch self {
+            case .cancelled: return "cancelled"
+            case .exchangeFailed: return "exchangeFailed"
+            case .stateMismatch: return "stateMismatch"
+            case .notAnAPIKeyProvider: return "notAnAPIKeyProvider"
+            case .wrongAccount(let email): return "Signed in as \(email) — pick the account you entered"
+            }
+        }
+    }
 
     func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
@@ -29,16 +42,30 @@ final class LoginController {
         OAuthBuilders.claudeAuthorize(challenge: PKCE.challenge(verifier), state: state)
     }
 
-    /// Gemini: loopback, no PKCE.
+    /// Antigravity: loopback, no PKCE, Antigravity's own client — AccountTray owns the grant.
     func loginGemini(email: String) async throws {
-        let server = try LoopbackServer(path: "/oauth2callback")
+        let server = try LoopbackServer(path: OAuthBuilders.antigravityCallbackPath)
         let state = PKCE.state()
-        NSWorkspace.shared.open(OAuthBuilders.geminiAuthorize(port: server.port, state: state))
+        NSWorkspace.shared.open(OAuthBuilders.antigravityAuthorize(port: server.port, state: state,
+                                                                   loginHint: email))
         let cb = try await server.waitForCallback(timeout: 180)
         guard let code = cb.code, cb.state == state else { throw LoginError.cancelled }
-        let (data, status) = try await http.send(OAuthBuilders.geminiTokenExchange(code: code, port: server.port))
-        guard status == 200, let cred = OAuthFlows.geminiCred(fromTokenJSON: data, nowMs: nowMs())
-        else { throw LoginError.exchangeFailed }
+        let (data, status) = try await http.send(OAuthBuilders.antigravityTokenExchange(code: code, port: server.port))
+        guard status == 200,
+              let cred = OAuthFlows.geminiCred(fromTokenJSON: data, nowMs: nowMs(),
+                                               clientID: OAuthBuilders.antigravityClientID)
+        else {
+            // Only Google's error code: the body of a token response is not fit for a log.
+            let code = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+            NSLog("antigravity: token exchange failed (HTTP %d, %@)", status, code ?? "-")
+            throw LoginError.exchangeFailed
+        }
+        // Google's chooser lets the user pick any signed-in account; a grant for another one must
+        // not be stored under this email.
+        if let signedIn = JWT.decodePayload(cred.idToken)?["email"] as? String,
+           signedIn.caseInsensitiveCompare(email) != .orderedSame {
+            throw LoginError.wrongAccount(signedIn)
+        }
         try pool.save(.gemini(cred), for: Account(provider: .gemini, email: email))
     }
 

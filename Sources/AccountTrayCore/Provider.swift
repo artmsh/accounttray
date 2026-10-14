@@ -84,8 +84,7 @@ public enum ProviderRegistry {
                                  nativeStore: nativeStore, locations: locations),
          .codex: CodexProvider(usageStore: CodexUsageStore(dbPath: locations.codexLogsPath),
                                http: http, authURL: locations.codexAuthURL),
-         .gemini: GeminiProvider(http: http, nativeStore: nativeStore,
-                                 localProbe: AntigravityLocalQuotaProbe()),
+         .gemini: GeminiProvider(http: http, pool: KeychainPool(store: poolStore)),
          .deepseek: DeepSeekProvider(http: http),
          .anthropicAPI: AnthropicAPIProvider(http: http), .openaiAPI: OpenAIAPIProvider(http: http),
          .openrouter: OpenRouterProvider(http: http), .vercelAIGateway: VercelAIGatewayProvider(http: http)]

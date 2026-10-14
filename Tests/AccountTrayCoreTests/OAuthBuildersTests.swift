@@ -35,10 +35,34 @@ import Foundation
     #expect(s.contains("state=STATE"))
 }
 
-@Test func geminiAuthorizeHasNoPkce() {
-    let url = OAuthBuilders.geminiAuthorize(port: 51000, state: "ST")
-    let s = url.absoluteString
-    #expect(s.contains("redirect_uri=http://localhost:51000/oauth2callback"))
-    #expect(!s.contains("code_challenge")) // loopback flow omits PKCE to match the CLI
-    #expect(s.contains("access_type=offline"))
+@Test func antigravityAuthorizeForcesConsentForARefreshToken() {
+    let url = OAuthBuilders.antigravityAuthorize(port: 51000, state: "ST", loginHint: "a+b@x.com")
+    let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    func q(_ n: String) -> String? { items.first { $0.name == n }?.value }
+    #expect(q("client_id") == OAuthBuilders.antigravityClientID)
+    #expect(q("login_hint") == "a+b@x.com")
+    #expect(q("redirect_uri") == "http://localhost:51000/oauth-callback")
+    #expect(q("access_type") == "offline")
+    // Without it an already-consented account gets no refresh token — a one-hour login.
+    #expect(q("prompt") == "consent")
+    #expect(q("code_challenge") == nil)
+}
+
+/// A refresh presents the client that minted the grant; a pre-Antigravity credential (no client
+/// recorded) was minted by Gemini CLI's.
+@Test func googleRefreshPresentsTheMintingClient() {
+    func form(_ r: HTTPRequest) -> [String: String] {
+        let pairs = String(decoding: r.body ?? Data(), as: UTF8.self).split(separator: "&")
+        return Dictionary(uniqueKeysWithValues: pairs.map {
+            let kv = $0.split(separator: "=", maxSplits: 1)
+            return (String(kv[0]), String(kv[1]).removingPercentEncoding ?? "")
+        })
+    }
+    let ag = form(OAuthBuilders.googleRefresh(refreshToken: "1//r+t", clientID: OAuthBuilders.antigravityClientID))
+    #expect(ag["client_id"] == OAuthBuilders.antigravityClientID)
+    #expect(ag["client_secret"] == OAuthBuilders.antigravityClientSecret)
+    #expect(ag["refresh_token"] == "1//r+t")   // percent-encoded on the wire, intact after decoding
+    #expect(ag["grant_type"] == "refresh_token")
+    let legacy = form(OAuthBuilders.googleRefresh(refreshToken: "r", clientID: nil))
+    #expect(legacy["client_id"] == OAuthBuilders.geminiClientID)
 }

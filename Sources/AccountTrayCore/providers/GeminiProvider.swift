@@ -1,42 +1,42 @@
 import Foundation
 
+/// The Antigravity provider (persisted as `gemini`). AccountTray signs in with Antigravity's own
+/// OAuth client and owns the resulting grant — refreshing it and writing it back to the pool — so
+/// no account depends on `agy` being installed, running, or signed in as that account.
 public struct GeminiProvider: Provider {
+    public enum ProviderError: Error, Equatable {
+        case http(Int)
+        /// Google turned the refresh token down (400/401): revoked or expired. Needs a new login.
+        case refreshRejected(Int)
+        /// Every quota RPC answered 403. A grant minted by another OAuth client (Gemini CLI, which
+        /// older builds signed in with) reads the plan but never the quota; signing in again fixes it.
+        case quotaDenied
+    }
+
     public let id = ProviderID.gemini
     let http: HTTPClient
-    let antigravityCredential: AntigravityCredentialSource?
-    let localProbe: AntigravityLocalQuotaProbe?
-    public init(http: HTTPClient = URLSessionHTTPClient(), nativeStore: SecretStore? = nil) {
-        self.http = http
-        self.antigravityCredential = nativeStore.map(AntigravityCredentialSource.init(store:))
-        self.localProbe = nil
-    }
-    init(http: HTTPClient, nativeStore: SecretStore?, localProbe: AntigravityLocalQuotaProbe) {
-        self.http = http
-        self.antigravityCredential = nativeStore.map(AntigravityCredentialSource.init(store:))
-        self.localProbe = localProbe
+    /// Where a refreshed credential is written back. `nil` only in tests that never refresh.
+    let pool: KeychainPool?
+
+    public init(http: HTTPClient = URLSessionHTTPClient(), pool: KeychainPool? = nil) {
+        self.http = http; self.pool = pool
     }
 
     public func fetchUsage(_ cred: Credential, account: Account) async throws -> UsageReport {
-        guard case let .gemini(c) = cred else { return UsageReport() }
-        // agy owns and rotates this grant; AccountTray only borrows its current access token.
-        let native = antigravityCredential?.read()
-        let nativeEmail = native?.idToken.flatMap { JWT.decodePayload($0)?["email"] as? String }
-        let nativeMatches = nativeEmail?.caseInsensitiveCompare(account.email) == .orderedSame
-        let nativeFresh = native?.expiry.map { $0 > Date() } ?? true
-        let accessToken = nativeMatches && nativeFresh ? native!.accessToken : c.accessToken
-        let h = ["Authorization": "Bearer \(accessToken)", "Content-Type": "application/json",
+        guard case let .gemini(original) = cred else { return UsageReport() }
+        let c = try await usableCredential(original, account: account)
+        let h = ["Authorization": "Bearer \(c.accessToken)", "Content-Type": "application/json",
                  "User-Agent": "antigravity"]
         let (summaryData, summaryStatus) = try await http.send(HTTPRequest(method: "POST",
             url: URL(string: "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary")!,
             headers: h, body: Data("{}".utf8)))
-        var summary = summaryStatus == 200 ? GeminiQuotaParser.parseQuotaSummary(summaryData) : nil
-        if summary == nil, nativeMatches, let localData = await localProbe?.fetch() {
-            summary = GeminiQuotaParser.parseQuotaSummary(localData)
-        }
-        let (lData, _) = try await http.send(HTTPRequest(method: "POST",
+        let summary = summaryStatus == 200 ? GeminiQuotaParser.parseQuotaSummary(summaryData) : nil
+        let (lData, lStatus) = try await http.send(HTTPRequest(method: "POST",
             url: URL(string: "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")!,
             headers: h,
             body: try? JSONSerialization.data(withJSONObject: ["metadata": ["ideType": "IDE_UNSPECIFIED", "pluginType": "GEMINI"]])))
+        // A 401 here is a dead token, not an account without quota — the row must read as failed.
+        guard lStatus == 200 else { throw ProviderError.http(lStatus) }
         let load = try GeminiQuotaParser.parseLoad(lData)
         var windows: [Window] = summary ?? []
         var buckets: [Bucket] = []
@@ -52,9 +52,45 @@ public struct GeminiProvider: Provider {
                     headers: h, body: try? JSONSerialization.data(withJSONObject: ["project": project])))
                 if status == 200 { buckets = (try? GeminiQuotaParser.parseQuota(qData)) ?? [] }
             }
+            if windows.isEmpty, buckets.isEmpty, summaryStatus == 403, modelsStatus == 403 {
+                throw ProviderError.quotaDenied
+            }
         }
         let staticLimits = await fetchStaticLimits(project: account.gcpProject, headers: h)
         return UsageReport(plan: load.tier, windows: windows, buckets: buckets, staticLimits: staticLimits)
+    }
+
+    // MARK: - Refresh
+
+    /// The credential to fetch with, refreshed within ~60 s of expiry. Google refresh tokens do not
+    /// rotate, so — unlike Claude's — an exchange cannot spend the stored token and needs no ledger.
+    func usableCredential(_ c: GeminiCred, account: Account) async throws -> GeminiCred {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        guard c.expiryDate - 60_000 <= nowMs, !c.refreshToken.isEmpty else { return c }
+        let (data, status) = try await http.send(
+            OAuthBuilders.googleRefresh(refreshToken: c.refreshToken, clientID: c.clientID))
+        if status == 400 || status == 401 {
+            NSLog("antigravity: refresh token for %@ rejected (HTTP %d); the account needs a new login",
+                  account.poolKey, status)
+            throw ProviderError.refreshRejected(status)
+        }
+        guard status == 200,
+              var fresh = OAuthFlows.geminiCred(fromTokenJSON: data, nowMs: nowMs, clientID: c.clientID)
+        else {
+            NSLog("antigravity: token refresh for %@ failed (HTTP %d), keeping the current token",
+                  account.poolKey, status)
+            return c
+        }
+        // A refresh response carries neither a new refresh token nor, always, an id token.
+        if fresh.refreshToken.isEmpty { fresh.refreshToken = c.refreshToken }
+        if fresh.idToken.isEmpty { fresh.idToken = c.idToken }
+        if fresh.scope.isEmpty { fresh.scope = c.scope }
+        do { try pool?.save(.gemini(fresh), for: account) }
+        catch {
+            NSLog("antigravity: could not store the refreshed credential for %@: %@ — the next fetch refreshes again",
+                  account.poolKey, String(describing: error))
+        }
+        return fresh
     }
 
     /// Optional secondary panel: GCP-project static RPM/RPD/TPM/TPD ceilings,
@@ -79,13 +115,6 @@ public struct GeminiProvider: Provider {
         return GeminiServiceUsageParser.parseMetrics(allMetrics)
     }
 
-    public func currentActiveEmail() -> String? {
-        if let idToken = antigravityCredential?.read()?.idToken,
-           let email = JWT.decodePayload(idToken)?["email"] as? String { return email }
-        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini/oauth_creds.json")
-        guard let data = try? Data(contentsOf: url),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let idToken = obj["id_token"] as? String else { return nil }
-        return JWT.decodePayload(idToken)?["email"] as? String
-    }
+    /// Not switchable, and AccountTray no longer reads `agy`'s sign-in: there is no active account.
+    public func currentActiveEmail() -> String? { nil }
 }
