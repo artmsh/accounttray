@@ -3,7 +3,10 @@ import Foundation
 /// A minimal TCP server that captures one OAuth callback redirect.
 /// Uses BSD sockets + GCD (NWListener fails without a network entitlement in SwiftPM test builds).
 public final class LoopbackServer: @unchecked Sendable {
-    public struct Callback: Sendable { public let code: String?; public let state: String? }
+    /// `error` is the provider's refusal (`access_denied`, …) when it redirected without a code.
+    public struct Callback: Sendable {
+        public let code: String?; public let state: String?; public var error: String? = nil
+    }
     public enum LoopbackError: Error { case timeout, bindFailed }
 
     private let fd: Int32
@@ -149,8 +152,9 @@ public final class LoopbackServer: @unchecked Sendable {
         }
         let code = comps.queryItems?.first { $0.name == "code" }?.value
         let state = comps.queryItems?.first { $0.name == "state" }?.value
+        let error = comps.queryItems?.first { $0.name == "error" }?.value
         respond(clientFd, status: "200 OK", body: "<html><body>You can close this window.</body></html>")
-        finish(.success(.init(code: code, state: state)))
+        finish(.success(.init(code: code, state: state, error: error)))
         return true
     }
 

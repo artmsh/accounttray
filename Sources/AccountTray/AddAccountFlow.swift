@@ -33,6 +33,8 @@ struct AddAccountFlow: View {
         Group {
             switch step {
             case .pick:
+                // A failed browser sign-in lands back here; without this its reason was invisible.
+                if let errorText { ErrorLine(errorText) }
                 AddAccountPanel(onBack: { model.addPreset = nil; model.windowMode = .settings },
                                 onContinue: handleContinue,
                                 existingAccounts: model.config.accounts,
@@ -55,7 +57,10 @@ struct AddAccountFlow: View {
 
     // MARK: routing
 
-    private func handleContinue(_ p: ProviderID, _ e: String) {
+    private func handleContinue(_ p: ProviderID, _ typed: String) {
+        // An autofilled address can carry whitespace; it would fail the id_token email check and
+        // become part of the pool key.
+        let e = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         cancelLoopback()
         prov = p; email = e; errorText = nil
         switch p {
@@ -89,6 +94,7 @@ struct AddAccountFlow: View {
             return   // superseded by back / reopen / another provider — the UI already moved on
         } catch {
             guard !Task.isCancelled else { return }
+            NSLog("sign-in failed for %@:%@: %@", p.rawValue, e, String(describing: error))
             errorText = "\(error)"
             step = .pick
             model.flash("Sign-in failed", icon: "xmark", color: .red)

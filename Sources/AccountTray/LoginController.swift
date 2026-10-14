@@ -10,6 +10,8 @@ final class LoginController {
     enum LoginError: Error, CustomStringConvertible {
         case cancelled, exchangeFailed, stateMismatch, notAnAPIKeyProvider
         case wrongAccount(String)
+        /// The provider redirected back without a code — its `error` parameter, e.g. access_denied.
+        case refused(String)
 
         var description: String {
             switch self {
@@ -18,6 +20,7 @@ final class LoginController {
             case .stateMismatch: return "stateMismatch"
             case .notAnAPIKeyProvider: return "notAnAPIKeyProvider"
             case .wrongAccount(let email): return "Signed in as \(email) — pick the account you entered"
+            case .refused(let reason): return "Google refused the sign-in: \(reason)"
             }
         }
     }
@@ -49,7 +52,8 @@ final class LoginController {
         NSWorkspace.shared.open(OAuthBuilders.antigravityAuthorize(port: server.port, state: state,
                                                                    loginHint: email))
         let cb = try await server.waitForCallback(timeout: 180)
-        guard let code = cb.code, cb.state == state else { throw LoginError.cancelled }
+        guard cb.state == state else { throw LoginError.stateMismatch }
+        guard let code = cb.code else { throw LoginError.refused(cb.error ?? "no code") }
         let (data, status) = try await http.send(OAuthBuilders.antigravityTokenExchange(code: code, port: server.port))
         guard status == 200,
               let cred = OAuthFlows.geminiCred(fromTokenJSON: data, nowMs: nowMs(),
