@@ -32,9 +32,13 @@ public struct CodexProvider: Provider {
         // rather than failing the whole report. A rejected token does not — see `recover`.
         var (live, status) = (try? await fetchLiveSnapshot(accessToken: c.accessToken, accountId: c.accountId)) ?? (nil, 0)
         if status == 401 || status == 403 {
-            c = try await recover(c, account: account)
+            let fromCLI: Bool
+            (c, fromCLI) = try await recover(c, account: account)
             (live, status) = (try? await fetchLiveSnapshot(accessToken: c.accessToken, accountId: c.accountId)) ?? (nil, 0)
-            if status == 401 || status == 403 { throw ProviderError.unauthorized(status) }
+            // The CLI refreshes its token only when it runs, and an access token lives ten days, so
+            // an idle CLI's token being refused is not a dead login. It is the CLI's to refresh; the
+            // log below is this account's own reading meanwhile.
+            if (status == 401 || status == 403) && !fromCLI { throw ProviderError.unauthorized(status) }
         }
         let plan = (JWT.openAIAuth(c.idToken)?["chatgpt_plan_type"] as? String)?.capitalized
         let rates = live.flatMap { $0.windows.isEmpty ? nil : $0 }
@@ -65,11 +69,13 @@ public struct CodexProvider: Provider {
     /// pair, and exchanging the pool's copy of a rotating refresh token would spend the one the CLI
     /// holds (`refresh_token_reused`). So that account adopts `auth.json`. Any other account's
     /// pool copy is the only one there is, and is refreshed here, once per refresh token.
-    private func recover(_ c: CodexCred, account: Account) async throws -> CodexCred {
+    ///
+    /// - Returns: the credential, and whether it is the CLI's own copy.
+    private func recover(_ c: CodexCred, account: Account) async throws -> (CodexCred, fromCLI: Bool) {
         if let data = try? Data(contentsOf: authURL), let live = try? CodexAuthFile.parse(data),
            live.accountId == c.accountId {
             if live != c { save(live, account) }
-            return live
+            return (live, true)
         }
         guard !c.refreshToken.isEmpty else { throw ProviderError.refreshRejected(0) }
         let fresh = try await ledger.exchange(c.refreshToken) { [http] in
@@ -82,7 +88,7 @@ public struct CodexProvider: Provider {
             return next
         }
         save(fresh, account)
-        return fresh
+        return (fresh, false)
     }
 
     private func save(_ c: CodexCred, _ account: Account) {

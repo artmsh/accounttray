@@ -738,7 +738,8 @@ A row whose grant only a new sign-in can fix (`RowVM.Kind.needsLogin`, chosen by
 itself. The causes are a rejected refresh token (Claude, Codex, Antigravity), an Antigravity grant
 minted by Gemini CLI's client (`clientID == nil`), a quota that every RPC denies, a token still
 refused after recovery, or a revoked API key. A Codex token is not judged on its first 401: the
-CLI's account first adopts `auth.json`, and any other account refreshes once. The collapsed line
+CLI's account first adopts `auth.json` (and is never marked signed out, because an idle CLI's
+token expiring is the CLI's to refresh), and any other account refreshes once. The collapsed line
 reads "signed out" for an OAuth account and "key rejected" for an API key (`RowVM.needsLoginText`),
 in amber with a person-badge glyph. It carries one trailing `Tokens.accent` action, "Sign in again",
 which opens the add panel preset to the row's provider. Signing in or pasting a key for the same

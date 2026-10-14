@@ -79,6 +79,22 @@ private let noLog = CodexUsageStore(dbPath: "/nonexistent/logs_2.sqlite")
     #expect(stored == live)
 }
 
+/// An idle CLI's own token expires too (ten days) while its refresh token stays good. That is the
+/// CLI's to refresh, not a signed-out account: the row falls back to the log, with no exchange.
+@Test func codexIdleCLITokenIsNotASignOut() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let authURL = dir.appendingPathComponent("auth.json")
+    try CodexAuthFile.serialize(CodexCred(accessToken: "cli-expired", accountId: "acct-1", idToken: idToken,
+                                          refreshToken: "rt-cli", lastRefresh: "")).write(to: authURL)
+    let http = TokenAwareHTTP(goodTokens: [])
+    let p = CodexProvider(usageStore: noLog, http: http, authURL: authURL)
+    let report = try await p.fetchUsage(.codex(stale), account: account)
+    #expect(report.windows.isEmpty)
+    #expect(http.refreshes == 0)
+}
+
 @Test func codexRejectedRefreshNeedsASignIn() async {
     let http = TokenAwareHTTP(goodTokens: [], refresh: (400, #"{"error":"refresh_token_reused"}"#))
     let p = CodexProvider(usageStore: noLog, http: http, authURL: noAuthFile)
