@@ -8,10 +8,17 @@ public struct GeminiLoad: Sendable, Equatable {
 public enum GeminiQuotaParser {
     private static let tierLabels = ["free-tier": "Free", "legacy-tier": "Legacy", "standard-tier": "Paid"]
 
+    /// A consumer subscription (Google AI Pro / Ultra) is reported in `paidTier`, while
+    /// `currentTier` stays `free-tier` — the Code Assist tier, not what the user pays for. So the
+    /// badge prefers the paid tier: `g1-pro-tier` "Google AI Pro" reads "Pro".
     public static func parseLoad(_ data: Data) throws -> GeminiLoad {
         let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        let paid = obj["paidTier"] as? [String: Any]
+        let paidLabel = ((paid?["name"] as? String) ?? (paid?["id"] as? String))
+            .map { $0.replacingOccurrences(of: "Google AI ", with: "") }
+            .flatMap { $0.isEmpty ? nil : $0 }
         let id = (obj["currentTier"] as? [String: Any])?["id"] as? String
-        let tier = id.flatMap { tierLabels[$0] } ?? id
+        let tier = paidLabel ?? id.flatMap { tierLabels[$0] } ?? id
         let project = obj["cloudaicompanionProject"] as? String
         return GeminiLoad(tier: tier, project: project)
     }
