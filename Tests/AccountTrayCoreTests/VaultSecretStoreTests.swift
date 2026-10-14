@@ -17,6 +17,9 @@ private final class FakeVaultwarden: BlockingHTTP, @unchecked Sendable {
     private(set) var ciphers: [String: [String: Any]] = [:]   // id -> cipher JSON
     private(set) var syncCount = 0
     private(set) var loginCount = 0
+    /// The account's server-side id: the `sub` of every access token, and what Vaultwarden ≥ 1.35
+    /// requires as `encryptedFor` on every cipher write.
+    let userID = UUID().uuidString.lowercased()
     /// Set to a status to make the *next* authorized call fail with it, once.
     var failNextAuthorizedWith: Int?
 
@@ -66,13 +69,29 @@ private final class FakeVaultwarden: BlockingHTTP, @unchecked Sendable {
             guard form.contains("password=\(expected.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)")
                     || form.contains(expected.addingPercentEncoding(withAllowedCharacters: CharacterSet.alphanumerics.union(.init(charactersIn: "-._~")))!)
             else { return (Data(#"{"error":"invalid_grant"}"#.utf8), 400) }
-            return try json(["access_token": "token-\(loginCount)", "Key": protectedKey])
+            // A real access token is a JWT whose `sub` is the user id.
+            let claims = try JSONSerialization.data(withJSONObject: ["sub": userID, "n": loginCount])
+            let b64 = claims.base64EncodedString().replacingOccurrences(of: "=", with: "")
+                .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            return try json(["access_token": "hdr.\(b64).sig", "Key": protectedKey])
         }
 
         guard req.headers["Authorization"]?.hasPrefix("Bearer ") == true else { return (Data(), 401) }
         if let status = failNextAuthorizedWith {
             failNextAuthorizedWith = nil
             return (Data("boom".utf8), status)
+        }
+
+        // Vaultwarden 1.37's CipherData has a non-optional `encryptedFor`: a write without it
+        // fails to deserialize and Rocket answers 422 before the handler runs.
+        let isCipherWrite = (path == "/api/ciphers" && req.method == "POST")
+            || (path.hasPrefix("/api/ciphers/") && !path.hasSuffix("/delete") && req.method == "PUT")
+        if isCipherWrite {
+            let body = (try? JSONSerialization.jsonObject(with: req.body ?? Data())) as? [String: Any]
+            guard let who = body?["encryptedFor"] as? String else {
+                return (Data(#"{"error":{"code":422,"reason":"Unprocessable Entity"}}"#.utf8), 422)
+            }
+            guard who == userID else { return (Data(#"{"message":"Invalid user cipher"}"#.utf8), 422) }
         }
 
         if path.hasPrefix("/api/sync") {

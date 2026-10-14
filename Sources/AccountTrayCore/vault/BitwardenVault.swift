@@ -209,7 +209,14 @@ public final class BitwardenVault: @unchecked Sendable {
     @discardableResult
     public func put(name: String, username: String, value: Data, existingID: String?) throws -> String {
         guard let key else { throw VaultError.locked }
+        // Vaultwarden ≥ 1.35 (web-v2025.6.0) rejects a cipher write without `encryptedFor`, the
+        // owning user's id — and rejects it as a 422 from the JSON layer, so every create *and*
+        // update failed, including writing back rotated OAuth tokens. The id is the access token's
+        // `sub`.
+        guard let userID = accessToken.flatMap({ JWT.decodePayload($0)?["sub"] as? String })
+        else { throw VaultError.malformedResponse("vault access token carries no user id (sub)") }
         let body: [String: Any] = [
+            "encryptedFor": userID,
             "type": 1,
             "name": try BitwardenCrypto.seal(Data(name.utf8), key: key),
             "notes": NSNull(),
