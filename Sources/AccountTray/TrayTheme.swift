@@ -29,6 +29,7 @@ struct Tokens {
     init(_ scheme: ColorScheme) { dark = scheme == .dark }
 
     var bg: Color       { dark ? Color(rgba: 40, 40, 43, 0.78)   : Color(rgba: 249, 249, 251, 0.84) }
+    var confirmation: Color { dark ? Color(hex: 0x28282B)       : Color(hex: 0xF9F9FB) }
     var text: Color     { dark ? Color(hex: 0xF4F4F6)            : Color(hex: 0x1D1D1F) }
     var text2: Color    { dark ? Color(rgba: 235, 235, 245, 0.62): Color(rgba: 60, 60, 67, 0.62) }
     var text3: Color    { dark ? Color(rgba: 235, 235, 245, 0.34): Color(rgba: 60, 60, 67, 0.34) }
@@ -268,22 +269,30 @@ struct CompactMetric: View {
     let label: String
     let remaining: Double
     let usedPct: Int
+    var caption: String? = nil
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         let col = Tray.status(remaining: remaining, scheme)
         let t = Tokens(scheme)
-        HStack(alignment: .center, spacing: 5) {
-            Text(label)
-                .foregroundStyle(t.text3)
-                .fontWeight(.semibold)
-                .frame(minWidth: 14, alignment: .leading)
-            MeterBar(fill: Double(usedPct) / 100, color: col, height: 5).frame(width: 30)
-            Text("\(usedPct)%")
-                .foregroundStyle(col)
-                .fontWeight(.bold)
-                .frame(minWidth: 28, alignment: .trailing)
+        VStack(alignment: .leading, spacing: 3) {
+            if let caption {
+                Text(caption).font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(t.text2)
+            }
+            HStack(alignment: .center, spacing: 5) {
+                Text(label)
+                    .foregroundStyle(t.text3)
+                    .fontWeight(.semibold)
+                    .frame(minWidth: 14, alignment: .leading)
+                MeterBar(fill: Double(usedPct) / 100, color: col, height: 5).frame(width: 30)
+                Text("\(usedPct)%")
+                    .foregroundStyle(col)
+                    .fontWeight(.bold)
+                    .frame(minWidth: 28, alignment: .trailing)
+            }
         }
         .font(.system(size: 10.5, design: .monospaced))
+        .fixedSize()
     }
 }
 
@@ -339,6 +348,7 @@ struct RowVM {
         let id = UUID()
         let label: String
         let title: String
+        let scope: String?
         let remaining: Double
         let usedPct: Int
         let resetText: String?
@@ -352,6 +362,13 @@ struct RowVM {
     // windowed (Claude / Codex)
     let windows: [WindowVM]
     let primaryReset: String?
+    let primaryResetHelp: String?
+
+    /// Duration alone is ambiguous when the two visible meters belong to different model pools.
+    var compactWindowsNeedScopes: Bool {
+        windows.count >= 2 && windows[0].label == windows[1].label
+            && windows[0].scope != windows[1].scope
+    }
 
     var h5remaining: Double? { windows.first?.remaining }
     var h5reset: String? { primaryReset }
@@ -403,13 +420,13 @@ struct RowVM {
         switch result {
         case .none:
             kind = .loading; plan = nil
-            windows = []; primaryReset = nil
+            windows = []; primaryReset = nil; primaryResetHelp = nil
             buckets = []; staticLimits = []; extra = nil; extraLimit = nil
             extraSpending = false; extraLabel = "Extra"; extraIsOverage = true; notes = []
             credits = nil; renews = nil; resetCreditCount = nil; resetCreditText = nil
         case .failure(let error):
             kind = FetchFailure.needsLogin(error) ? .needsLogin : .failed; plan = nil
-            windows = []; primaryReset = nil
+            windows = []; primaryReset = nil; primaryResetHelp = nil
             buckets = []; staticLimits = []; extra = nil; extraLimit = nil
             extraSpending = false; extraLabel = "Extra"; extraIsOverage = true; notes = []
             credits = nil; renews = nil; resetCreditCount = nil; resetCreditText = nil
@@ -476,17 +493,33 @@ struct RowVM {
                     return WindowVM(
                         label: compactLabel,
                         title: detailTitle,
+                        scope: WindowPeriod(label: w.label).scope,
                         remaining: remaining,
                         usedPct: usedPct,
                         resetText: resetText,
                         elapsed: elapsed)
                 }
-                let primaryDate = (r.windows.first { !Self.formatWindow(label: $0.label).isLong } ?? r.windows.first)?.resetsAt
-                primaryReset = primaryDate.map { Tray.countdown(to: $0, now: now) }
+                let planWide = r.windows.filter { WindowPeriod(label: $0.label).scope == nil }
+                let candidates = planWide.isEmpty ? r.windows : planWide
+                let exhausted = candidates.filter { $0.usedPercent >= 100 }
+                var clockWindow = candidates.first
+                if !exhausted.isEmpty {
+                    // All blockers must roll over before capacity returns. An unknown reset on
+                    // any blocker means there is no honest recovery countdown to show.
+                    clockWindow = exhausted.allSatisfy { $0.resetsAt != nil }
+                        ? exhausted.max { $0.resetsAt! < $1.resetsAt! } : nil
+                } else {
+                    clockWindow = candidates.first { !Self.formatWindow(label: $0.label).isLong }
+                        ?? candidates.first
+                }
+                primaryReset = clockWindow?.resetsAt.map { Tray.countdown(to: $0, now: now) }
+                if let clockWindow, let primaryReset {
+                    primaryResetHelp = "\(Self.formatWindow(label: clockWindow.label).title) resets in \(primaryReset)"
+                } else { primaryResetHelp = nil }
                 buckets = []; staticLimits = []
             } else if !r.buckets.isEmpty {
                 kind = .buckets
-                windows = []; primaryReset = nil
+                windows = []; primaryReset = nil; primaryResetHelp = nil
                 buckets = r.buckets.map {
                     BucketVM(model: $0.model, remaining: $0.remainingFraction,
                              reset: Tray.countdown(to: $0.resetsAt, now: now))
@@ -504,7 +537,7 @@ struct RowVM {
                 else if extra != nil { kind = .spend }
                 else if !notes.isEmpty { kind = .unavailable }
                 else { kind = .balance }
-                windows = []; primaryReset = nil
+                windows = []; primaryReset = nil; primaryResetHelp = nil
                 buckets = []; staticLimits = []
             }
         }

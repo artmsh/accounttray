@@ -298,15 +298,19 @@ private struct FlowHeader: View {
     var body: some View {
         let t = Tokens(scheme)
         HStack(spacing: 9) {
-            Image(systemName: "chevron.left")
-                .font(.system(size: 16))
-                .foregroundStyle(hovering ? t.text : t.text2)
-                .frame(width: 22, height: 22)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(hovering ? t.cardHi : .clear))
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onBack)
-                .onHover { hovering = $0 }
+            Button(action: onBack) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 16))
+                    .foregroundStyle(hovering ? t.text : t.text2)
+                    .frame(width: 22, height: 22)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(hovering ? t.cardHi : .clear))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back")
+            .accessibilityIdentifier("flowBackButton")
+            .onHover { hovering = $0 }
             Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(t.text)
             Spacer(minLength: 0)
         }

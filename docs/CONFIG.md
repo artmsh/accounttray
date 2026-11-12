@@ -9,6 +9,10 @@ live in the app's own macOS Keychain pool (`dev.corevector.accounttray`), or in 
 vault when one is configured (see [`VAULT.md`](VAULT.md)). Add accounts via the menu-bar **＋** →
 provider → browser sign-in, or → API key for the key-based providers.
 
+If this file cannot be read or decoded, AccountTray reports the problem in the popover and
+Settings and pauses configuration changes. Repair the file shown in Settings, then choose
+**Reload configuration**. The failed load never replaces the file with empty accounts or defaults.
+
 Switching writes the provider's native location (Claude Keychain item — merged to preserve the
 sibling `mcpOAuth` tokens; Codex `auth.json`, written atomically), after first saving the departing
 account's CLI-refreshed tokens back into the pool. A Claude account that is also Claude Code's

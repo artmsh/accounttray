@@ -107,6 +107,38 @@ final class RowVMWindowTests: XCTestCase {
         XCTAssertEqual(r.primaryReset, "1h 45m")
         XCTAssertNil(r.weekRemaining)
     }
+
+    func testClockWaitsForLatestPlanWideBlocker() {
+        let now = Date(timeIntervalSince1970: 1780000000)
+        let short = Window(label: "5h", usedPercent: 0, resetsAt: now.addingTimeInterval(3600))
+        let week = Window(label: "7d", usedPercent: 100, resetsAt: now.addingTimeInterval(4 * 86400))
+        let month = Window(label: "30d", usedPercent: 100, resetsAt: now.addingTimeInterval(20 * 86400))
+        XCTAssertEqual(vm([short, week], now: now).primaryReset, "4d 0h")
+        let all = vm([short, week, month], now: now)
+        XCTAssertEqual(all.primaryReset, "20d 0h")
+        XCTAssertEqual(all.primaryResetHelp, "Monthly window resets in 20d 0h")
+        XCTAssertEqual(vm([week, month, short], now: now).primaryReset, all.primaryReset)
+    }
+
+    func testUnknownBlockingResetDoesNotImplyEarlierRecovery() {
+        let now = Date(timeIntervalSince1970: 1780000000)
+        let r = vm([
+            Window(label: "5h", usedPercent: 100, resetsAt: now.addingTimeInterval(3600)),
+            Window(label: "7d", usedPercent: 100, resetsAt: nil)
+        ], now: now)
+        XCTAssertNil(r.primaryReset)
+        XCTAssertNil(r.primaryResetHelp)
+    }
+
+    func testModelOnlyBlockerDoesNotReplacePlanClock() {
+        let now = Date(timeIntervalSince1970: 1780000000)
+        let r = vm([
+            Window(label: "5h", usedPercent: 0, resetsAt: now.addingTimeInterval(3600)),
+            Window(label: "7d Opus", usedPercent: 100, resetsAt: now.addingTimeInterval(4 * 86400))
+        ], now: now)
+        XCTAssertEqual(r.primaryReset, "1h 00m")
+        XCTAssertEqual(r.primaryResetHelp, "5-hour window resets in 1h 00m")
+    }
 }
 
 @MainActor

@@ -199,6 +199,14 @@ final class MeterBarTests: XCTestCase {
                 Window(label: "7d", usedPercent: 100, resetsAt: now.addingTimeInterval(6 * 86400 + 23 * 3600))],
                          limitReached: true,
                          resetCredits: ResetCredits(count: 12, nextExpiry: now.addingTimeInterval(19 * 86400)))),
+            ("antigravity-two-session-pools", .gemini,
+             UsageReport(plan: "Starter Quota", windows: [
+                Window(label: "5h Gemini", usedPercent: 0, resetsAt: now.addingTimeInterval(5 * 3600)),
+                Window(label: "5h Claude + GPT", usedPercent: 0, resetsAt: now.addingTimeInterval(5 * 3600))])),
+            ("antigravity-exhausted-session-pools", .gemini,
+             UsageReport(plan: "Starter Quota", windows: [
+                Window(label: "5h Gemini", usedPercent: 100, resetsAt: now.addingTimeInterval(5 * 3600)),
+                Window(label: "5h Claude + GPT", usedPercent: 100, resetsAt: now.addingTimeInterval(5 * 3600))])),
         ]
         for scheme in [ColorScheme.dark, .light] {
             let sheet = VStack(alignment: .leading, spacing: 8) {

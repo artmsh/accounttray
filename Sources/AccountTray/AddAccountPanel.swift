@@ -21,6 +21,7 @@ struct AddAccountPanel: View {
 
     @State private var provider: ProviderID = .claude
     @State private var email: String = ""
+    @State private var selectionRequest = UUID()
     @Environment(\.colorScheme) private var scheme
 
     private let order: [ProviderID] = ProviderInfo.displayOrder
@@ -30,7 +31,11 @@ struct AddAccountPanel: View {
         // An API-key provider's "email" is just a label — nothing signs in as it — so it only needs
         // to be non-empty. Keyed off the capability, not off a provider list that would go stale.
         let usesBrowser = ProviderCapability.of(provider).supportsOAuth
-        let ready = usesBrowser ? email.contains("@") : !email.isEmpty
+        let identifier = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let emailParts = identifier.split(separator: "@", omittingEmptySubsequences: false)
+        let ready = usesBrowser
+            ? emailParts.count == 2 && emailParts.allSatisfy { !$0.isEmpty }
+            : !identifier.isEmpty
 
         VStack(spacing: 0) {
             // Header (padding 10px 12px, gap 9)
@@ -52,13 +57,17 @@ struct AddAccountPanel: View {
             // button off the bottom instead of making the window taller.
             VStack(alignment: .leading, spacing: 9) {
                 SecLabel("PROVIDER")
-                ScrollView {
-                    VStack(spacing: 6) {
-                        ForEach(order, id: \.self) { p in
-                            providerOption(p, selected: p == provider, t: t)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 6) {
+                            ForEach(order, id: \.self) { p in
+                                providerOption(p, selected: p == provider, t: t).id(p)
+                            }
                         }
+                        .padding(.vertical, 1)
                     }
-                    .padding(.vertical, 1)
+                    .onAppear { proxy.scrollTo(provider, anchor: .center) }
+                    .onChange(of: selectionRequest) { _ in proxy.scrollTo(provider, anchor: .center) }
                 }
                 .frame(maxHeight: 196)
             }
@@ -66,9 +75,15 @@ struct AddAccountPanel: View {
             .padding(.top, 12)
             .padding(.bottom, 6)
 
-            // EMAIL section
+            // The destination stays visible even when its card scrolls out of view.
             VStack(alignment: .leading, spacing: 8) {
-                SecLabel("EMAIL")
+                HStack {
+                    SecLabel(usesBrowser ? "EMAIL" : "LABEL")
+                    Spacer(minLength: 8)
+                    Text(ProviderInfo.of(provider).name)
+                        .font(.system(size: 10.5, weight: .medium)).foregroundStyle(t.text2)
+                        .accessibilityIdentifier("selectedProviderName")
+                }
                 HStack(spacing: 8) {
                     emailField(usesBrowser ? "you@example.com" : "label (e.g. work)", t: t)
                 }
@@ -85,7 +100,7 @@ struct AddAccountPanel: View {
             .padding(.bottom, 6)
 
             // Footer (padding 10px 14px 15px)
-            Button(action: { if ready { onContinue(provider, email) } }) {
+            Button(action: { if ready { onContinue(provider, identifier) } }) {
                 HStack(spacing: 7) {
                     Text(usesBrowser ? "Continue with browser" : "Continue")
                         .font(.system(size: 12.5, weight: .medium))
@@ -99,6 +114,7 @@ struct AddAccountPanel: View {
                 .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
             .buttonStyle(.plain)
+            .disabled(!ready)
             .opacity(ready ? 1 : 0.5)
             .accessibilityIdentifier("continueButton")
             .padding(.horizontal, 14)
@@ -114,6 +130,7 @@ struct AddAccountPanel: View {
     private func apply(_ p: StatusModel.AddPreset?) {
         guard let p else { return }
         provider = p.provider
+        selectionRequest = UUID()
         onPresetApplied()
     }
 
@@ -126,6 +143,7 @@ struct AddAccountPanel: View {
             .textFieldStyle(.plain)
             .font(.system(size: 12.5, design: .monospaced))
             .foregroundStyle(t.text)
+            .accessibilityLabel(ProviderCapability.of(provider).supportsOAuth ? "Email" : "Label")
             .accessibilityIdentifier("emailField")
         if #available(macOS 15, *) {
             let suggestions = Self.emailSuggestions(existing: existingAccounts, provider: provider, typed: email)
@@ -335,6 +353,8 @@ private struct BackButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
+        .accessibilityLabel("Back")
+        .accessibilityIdentifier("addBackButton")
     }
 }
 

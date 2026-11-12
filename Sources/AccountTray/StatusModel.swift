@@ -6,6 +6,10 @@ import SwiftUI
 @MainActor
 final class StatusModel: ObservableObject {
     @Published var config = AppConfig()
+    /// A failed read must never turn the next settings save into an empty-account overwrite.
+    @Published private(set) var configLoadError: String?
+    var canEditConfig: Bool { configLoadError == nil }
+    var configPath: String { configURL.path }
     @Published var reports: [Account: Result<UsageReport, Error>] = [:]
     @Published var activeByProvider: [ProviderID: String] = [:]   // email
     @Published var lastRefresh: Date?
@@ -30,6 +34,7 @@ final class StatusModel: ObservableObject {
     /// Puts the window on the add flow. `preset` comes only from a link; the in-app Add button
     /// passes none, so a preset a link left unapplied never leaks into a later, unrelated add.
     func showAddPanel(preset provider: ProviderID? = nil) {
+        guard canEditConfig else { windowMode = .settings; return }
         addPreset = provider.map { AddPreset(provider: $0) }
         windowMode = .add
     }
@@ -81,16 +86,39 @@ final class StatusModel: ObservableObject {
     }
 
     func start() {
-        config = (try? AppConfig.load(from: configURL)) ?? AppConfig()
+        reloadConfig()
+    }
+
+    /// Retry only after the user repairs the source file. Keep the last good in-memory config
+    /// if a later read fails, but pause all writers until a successful read restores trust.
+    @discardableResult
+    func reloadConfig() -> Bool {
+        do {
+            config = try AppConfig.load(from: configURL)
+            configLoadError = nil
+        } catch {
+            configLoadError = String(describing: error)
+            timer?.invalidate()
+            refreshGeneration &+= 1
+            confirmTarget = nil
+            signOutTarget = nil
+            addPreset = nil
+            windowMode = .settings
+            NSLog("config load failed: %@", String(describing: error))
+            return false
+        }
         AppEnv.migrateToVaultIfNeeded(accounts: config.accounts)
         scheduleTimer()
         Task { await refresh() }
+        return true
     }
 
     /// Persist config to the active location (real path, or the throwaway file under --uitesting).
-    func persist() {
-        do { try config.save(to: configURL) }
-        catch { NSLog("config save failed: %@", String(describing: error)) }
+    @discardableResult
+    func persist() -> Bool {
+        guard canEditConfig else { return false }
+        do { try config.save(to: configURL); return true }
+        catch { NSLog("config save failed: %@", String(describing: error)); return false }
     }
 
     /// Add an account (if not already present), persist, and reload usage. Centralizes the
@@ -101,6 +129,7 @@ final class StatusModel: ObservableObject {
     /// other's credential. Re-adding a known address updates its label in place rather than
     /// creating a second row.
     func addAccount(_ a: Account) {
+        guard canEditConfig else { return }
         if let i = config.accounts.firstIndex(where: { $0.poolKey == a.poolKey }) {
             // Signing in again replaces the credential, not the hand-edited config: the add flow
             // knows nothing of a label, gcpProject or baseURL, so it must not wipe them.
@@ -133,16 +162,20 @@ final class StatusModel: ObservableObject {
     /// Sign-out asks first, for the same reason a switch does: it is not a hide, it deletes the
     /// credential. An OAuth account costs a full re-login to restore and an API key must be minted
     /// again at the provider, so a mis-aimed trash icon is not recoverable from inside the app.
-    func requestSignOut(_ a: Account) { signOutTarget = a }
+    func requestSignOut(_ a: Account) {
+        guard canEditConfig else { return }
+        signOutTarget = a
+    }
     func cancelSignOut() { signOutTarget = nil }
     func confirmSignOut() {
-        guard let a = signOutTarget else { return }
+        guard canEditConfig, let a = signOutTarget else { return }
         signOutTarget = nil
         removeAccount(a)
         flash("Signed out \(a.email)", icon: "checkmark", color: .green)
     }
 
     func removeAccount(_ a: Account) {
+        guard canEditConfig else { return }
         config.accounts.removeAll { $0 == a }
         do { try pool.delete(a) }
         catch { NSLog("sign out: could not delete credential for %@: %@", a.poolKey, String(describing: error)) }
@@ -152,6 +185,7 @@ final class StatusModel: ObservableObject {
 
     func scheduleTimer() {
         timer?.invalidate()
+        guard canEditConfig else { return }
         timer = Timer.scheduledTimer(withTimeInterval: TimeInterval(config.refreshIntervalSec), repeats: true) { [weak self] _ in
             Task { await self?.refresh() }
         }
@@ -164,6 +198,7 @@ final class StatusModel: ObservableObject {
     private var refreshGeneration = 0
 
     func refresh() async {
+        guard canEditConfig else { return }
         refreshGeneration &+= 1
         let generation = refreshGeneration
         // One snapshot for both halves: add/remove during the fetch would otherwise make the
@@ -203,6 +238,7 @@ final class StatusModel: ObservableObject {
     /// attributed before it is adopted into the pool — see `AccountSwitcher`.
     @discardableResult
     func switchTo(_ a: Account) async -> Bool {
+        guard canEditConfig else { return false }
         do {
             try await switcher.activate(a, candidates: config.accounts)
             Task { await refresh() }
@@ -222,7 +258,7 @@ final class StatusModel: ObservableObject {
 
     /// "Use" on an inactive switchable account → ask for confirmation (live-credential swap).
     func requestSwitch(_ a: Account) {
-        guard canSwitch(a), !isActive(a) else { return }
+        guard canEditConfig, canSwitch(a), !isActive(a) else { return }
         confirmTarget = a
     }
     func cancelSwitch() { confirmTarget = nil }

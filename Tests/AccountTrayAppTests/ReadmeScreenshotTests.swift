@@ -139,6 +139,54 @@ final class ReadmeScreenshotTests: XCTestCase {
         states.expandedKey = janeAG.poolKey
 
         try write([snapshot(confirm), snapshot(states)], to: "states.png")
+        try write([snapshot(confirm, scheme: .light)], to: "switch-confirm-light.png")
+        confirm.confirmTarget = nil
+        confirm.signOutTarget = janeClaude
+        confirm.toast = nil
+        try write([snapshot(confirm), snapshot(confirm, scheme: .light)], to: "signout-confirm.png")
+    }
+
+    /// Audit fixtures cover the exact dimensions of the fixed settings window and the minimum
+    /// usage window. The snapshot is persisted synthetic telemetry, never the user's log scan.
+    func testAuditReviewSurfaces() throws {
+        let now = Date()
+        var stats = CLIStats(cli: .codex)
+        stats.sessions = 33; stats.subagentSessions = 59
+        stats.unpricedSessions = 92; stats.unpricedModels = ["fixture-unpriced-model"]
+        stats.tokens = TokenTotals(input: 92_000)
+        let summary = UsageStatsSummary(perCLI: [stats], total: stats, filesScanned: 92,
+                                       generatedAt: now, since: now)
+        let url = sandbox.root.appendingPathComponent("audit-usage.json")
+        UsageStatsSnapshot(generatedAt: now, summaries: [.all: summary]).save(to: url)
+        let logs = sandbox.root.appendingPathComponent("codex-fixtures")
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        for i in 0..<92 {
+            let lines = """
+            {"timestamp":"2026-09-01T10:00:00Z","type":"session_meta","payload":{"id":"fixture-\(i)","thread_source":"\(i < 33 ? "user" : "subagent")"}}
+            {"timestamp":"2026-09-01T10:00:01Z","type":"turn_context","payload":{"model":"fixture-unpriced-model"}}
+            {"timestamp":"2026-09-01T10:01:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"output_tokens":0}}}}
+            """
+            try lines.write(to: logs.appendingPathComponent("rollout-fixture-\(i).jsonl"), atomically: true, encoding: .utf8)
+        }
+        let usage = StatsModel(roots: .init(claudeProjects: nil, codexSessions: logs, geminiTmp: nil),
+                               cacheURL: nil, pricingURL: nil, summaryURL: url, rangeStore: .none)
+
+        try FileManager.default.createDirectory(at: sandbox.root, withIntermediateDirectories: true)
+        try Data(#"{"refreshIntervalSec":"300","accounts":[]}"#.utf8)
+            .write(to: sandbox.root.appendingPathComponent("config.json"))
+        let failed = sandbox.model()
+        failed.start()
+
+        for scheme in [ColorScheme.dark, .light] {
+            let suffix = scheme == .dark ? "dark" : "light"
+            let add = AddAccountPanel(preset: .init(provider: .openrouter))
+            try write([snapshotView(add, size: NSSize(width: Tray.popWidth, height: 440), scheme: scheme)],
+                      to: "add-preset-\(suffix).png")
+            try write([snapshotView(SettingsView(model: failed), size: NSSize(width: Tray.popWidth, height: 440), scheme: scheme)],
+                      to: "config-error-\(suffix).png")
+            try write([snapshotView(StatsView(model: usage), size: NSSize(width: 520, height: 640), scheme: scheme)],
+                      to: "usage-counts-\(suffix).png")
+        }
     }
 
     // MARK: rendering
@@ -149,24 +197,29 @@ final class ReadmeScreenshotTests: XCTestCase {
     /// Hosts the real popover content in an offscreen dark window and captures it at 2x. The
     /// popover's translucent material has nothing behind it offscreen, so an opaque ground of the
     /// dark popover's colour stands in for the desktop it would blur.
-    private func snapshot(_ model: StatusModel) throws -> NSBitmapImageRep {
-        let host = NSHostingView(rootView: MenuView(model: model))
-        let size0 = MenuView.contentSize()
+    private func snapshot(_ model: StatusModel, scheme: ColorScheme = .dark) throws -> NSBitmapImageRep {
+        try snapshotView(MenuView(model: model), size: MenuView.contentSize(), scheme: scheme)
+    }
+
+    private func snapshotView<V: View>(_ view: V, size size0: NSSize,
+                                       scheme: ColorScheme) throws -> NSBitmapImageRep {
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size0),
                               styleMask: [.borderless], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         window.isReleasedWhenClosed = false
-        window.backgroundColor = Self.ground
+        let groundColor = scheme == .dark ? Self.ground : NSColor(srgbRed: 0.97, green: 0.97, blue: 0.98, alpha: 1)
+        window.backgroundColor = groundColor
         let ground = NSView(frame: NSRect(origin: .zero, size: size0))
         ground.wantsLayer = true
-        ground.layer?.backgroundColor = Self.ground.cgColor
+        ground.layer?.backgroundColor = groundColor.cgColor
         ground.autoresizingMask = [.width, .height]
         host.frame = ground.bounds
         host.autoresizingMask = [.width, .height]
         ground.addSubview(host)
         window.contentView = ground
         window.orderBack(nil)
-        defer { window.orderOut(nil) }
+        defer { window.close() }
 
         // The list measures itself and hands the height back asynchronously (MenuView.groupsH),
         // and TrayResizer then resizes the window: let both settle.

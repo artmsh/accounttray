@@ -103,7 +103,7 @@ struct StatsView: View {
                      "\(Fmt.tokens(total.tokens.input + total.tokens.cacheRead + total.tokens.cacheWrite)) prompt · \(Fmt.tokens(total.tokens.output)) output")
             heroTile(t, "COST", Fmt.money(total.costUSD),
                      total.unpricedSessions > 0
-                        ? "API-equivalent · \(Tray.grouped(total.unpricedSessions)) sessions unpriced"
+                        ? "API-equivalent · \(Tray.grouped(total.unpricedSessions)) \(total.unpricedSessions == 1 ? "run" : "runs") unpriced"
                         : "API-equivalent")
             heroTile(t, "MODEL TIME", Fmt.duration(Double(total.apiDurationMs) / 1000),
                      total.apiDurationCoverage > 0
@@ -164,7 +164,7 @@ struct StatsView: View {
     private func sessionsLabel(_ c: CLIStats) -> String {
         let sessions = "\(Tray.grouped(c.sessions)) \(c.sessions == 1 ? "session" : "sessions")"
         guard c.subagentSessions > 0 else { return sessions }
-        return sessions + " · \(Tray.grouped(c.subagentSessions)) subagent"
+        return sessions + " · \(Tray.grouped(c.subagentSessions)) subagent \(c.subagentSessions == 1 ? "run" : "runs")"
     }
 
     private func metricGrid(_ c: CLIStats, _ t: Tokens) -> some View {
@@ -172,7 +172,8 @@ struct StatsView: View {
         let items: [(String, String, String?)] = [
             ("Tokens", Fmt.tokens(c.tokens.total),
              "\(Fmt.tokens(c.tokens.cacheRead)) cached read"),
-            ("Cost", cost, c.unpricedSessions > 0 ? "\(c.unpricedSessions) unpriced" : nil),
+            ("Cost", cost, c.unpricedSessions > 0
+                ? "\(Tray.grouped(c.unpricedSessions)) unpriced \(c.unpricedSessions == 1 ? "run" : "runs")" : nil),
             ("Model time", c.apiDurationSessions > 0
                 ? Fmt.duration(Double(c.apiDurationMs) / 1000) : "—",
              c.apiDurationSessions > 0 ? "\(Fmt.percent(c.apiDurationCoverage)) coverage" : "not logged"),
@@ -218,7 +219,8 @@ struct StatsView: View {
             }
             note(t, "Claude Code logs subagent turns inside the parent transcript, so its "
                  + "sub-sessions are folded into the session counts; Codex records them "
-                 + "separately.")
+                 + "separately. Runs include sessions and separately logged subagent runs; "
+                 + "unpriced and model-time coverage counts include both.")
             note(t, "Cost is API-equivalent: what the tokens would bill at list price, not what a "
                  + "subscription charged. Model time counts only what a CLI recorded itself.")
         }

@@ -14,7 +14,7 @@ struct WindowPanel: View {
     var onDone: () -> Void = {}
     var body: some View {
         Group {
-            switch model.windowMode {
+            switch model.canEditConfig ? model.windowMode : .settings {
             case .settings: SettingsView(model: model, onDone: onDone)
             case .add:      AddAccountFlow(model: model)
             }

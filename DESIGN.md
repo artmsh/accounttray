@@ -755,6 +755,45 @@ resize path is where the `NSHostingController` crashes live. Rows are the bare a
 system menu's own style. An address the chosen provider already has is left out rather than shown disabled:
 picking it would re-authenticate that account, not add one. Below macOS 15 the field is unchanged.
 
+The section asks for **EMAIL** on a browser provider and **LABEL** on an API-key provider, with
+the same name on the accessible input. The selected provider's name stays right-aligned in that
+section header, so the destination is visible while typing even if its card has scrolled away.
+Applying a deep-link preset scrolls its card into the fixed-height list, on first appearance and
+on every subsequent link. Continue is a native disabled button until the trimmed input is ready;
+its half-opacity appearance and Accessibility enabled state agree.
+
+### Accessible actions and confirmations
+
+Toolbar icons, an inactive account's Use, Settings removal, and flow Back are native Buttons with
+explicit accessible names. Their existing sizes, fills and hover treatment stay in the token
+system; toolbar press feedback comes from ButtonStyle rather than an overlapping gesture.
+Use and removal still open their respective confirmations before any credential changes.
+
+The shared switch/sign-out card uses `Tokens.confirmation`, an opaque #28282B dark / #F9F9FB
+light surface. Material belongs to the popover underneath and the scrim belongs outside the card;
+account content must never compete with the target identity and explanatory text inside it.
+
+### Configuration recovery
+
+A failed config read replaces the popover's account list with a quiet amber explanation and a
+Settings action. Settings leads with the error, selectable source path and **Reload configuration**.
+Apply, account addition/removal, and quota-alert changes pause until reload succeeds. The original
+file survives unchanged; there is no default-config save or reset action in this state. After the
+file is repaired, reload restores its accounts and preferences and updates the interval field.
+
+### Compact quota identity and recovery
+
+The ordinary row clock still describes its short window. Once a plan-wide window is exhausted,
+the clock follows the latest exhausted reset instead; if any blocker has no reset, the countdown
+is omitted. A tooltip and accessible label name the chosen window. Model-only limits do not
+replace a healthy plan-wide clock.
+
+When the two visible meters share a duration but have different scopes, a quiet 9.5pt semibold
+caption names each pool (Gemini / Claude + GPT) above its duration, bar and percentage. This adds
+one intentional line instead of squeezing long pool names between two meters and the clock.
+Full duration and scope stay in the tooltip and accessible reading, and the expanded titles keep
+their existing wording. Already-distinct 5h / 1w labels keep their familiar single-line shape.
+
 ### Usage window header
 
 The header carries the range picker — Today · 7 days · 30 days · All — as a native small segmented
@@ -765,6 +804,11 @@ refresh runs, the trailing slot reads "Updating…" in `Tokens.text3` beside the
 quiet, because the figures are already useful; the file count "412/3,180" is kept for the first,
 empty-window scan only. A range with no sessions says so in one `Tokens.text3` line under
 "BY AGENT CLI" rather than leaving an empty column under zero heroes.
+
+The CLI card header spells out **subagent run(s)** beside its top-level session count. Cost
+captions name **unpriced runs**, including both sessions and separately logged subagent runs;
+the hero uses the same denominator. The footnote explains that convention once alongside the
+existing difference between Claude's embedded subagent turns and Codex's separate transcripts.
 
 ### Reviewing it
 

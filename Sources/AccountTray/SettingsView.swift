@@ -44,8 +44,11 @@ struct SettingsView: View {
             Rectangle().fill(t.hair).frame(height: 0.5)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    if let error = model.configLoadError {
+                        configError(error, t)
+                    }
                     sectionLabel("ACCOUNTS")
-                    if model.config.accounts.isEmpty {
+                    if model.config.accounts.isEmpty && model.canEditConfig {
                         Text("No accounts yet.")
                             .font(.system(size: 11.5)).foregroundStyle(t.text3)
                             .padding(.horizontal, 14).padding(.bottom, 4)
@@ -63,6 +66,7 @@ struct SettingsView: View {
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(t.card))
                     }
                     .buttonStyle(.plain)
+                    .disabled(!model.canEditConfig)
                     .accessibilityIdentifier("addAccountButton")
                     .padding(.horizontal, 14).padding(.top, 6)
 
@@ -90,6 +94,8 @@ struct SettingsView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(t.hairOut, lineWidth: 0.5))
                         }
                         .buttonStyle(.plain)
+                        .disabled(!model.canEditConfig)
+                        .accessibilityIdentifier("applyIntervalButton")
                     }
                     .padding(.horizontal, 14)
 
@@ -120,6 +126,25 @@ struct SettingsView: View {
             model.refreshNotifAuthStatus()
             backendSummary = AppEnv.secretBackendSummary
         }
+        .onChange(of: model.config.refreshIntervalSec) { interval = Double($0) }
+    }
+
+    private func configError(_ error: String, _ t: Tokens) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Label("Couldn’t load accounts", systemImage: "exclamationmark.triangle")
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(t.amber)
+            Text("Changes are paused to protect your accounts. Repair the configuration file, then reload.")
+                .font(.system(size: 11.5)).foregroundStyle(t.text2)
+            Text(model.configPath).textSelection(.enabled)
+                .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(t.text2)
+            Text(error).textSelection(.enabled)
+                .font(.system(size: 10.5)).foregroundStyle(t.text3)
+            Button("Reload configuration") { model.reloadConfig() }
+                .buttonStyle(.plain).foregroundStyle(t.accent)
+                .accessibilityIdentifier("reloadConfigButton")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(14)
     }
 
     /// Version stamped into the bundle: "v" and the single VERSION integer, plus the build id and
@@ -182,6 +207,7 @@ struct SettingsView: View {
                 Text("Quota alerts").font(.system(size: 12.5)).foregroundStyle(t.text)
             }
             .toggleStyle(.switch)
+            .disabled(!model.canEditConfig)
 
             switch model.notifAuthStatus {
             case .allowed:
@@ -237,26 +263,35 @@ struct SettingsView: View {
             }
             // The settings window is a real window, so it can raise a native confirmation — unlike
             // the popover, which is `.transient` and closes the moment anything takes key window.
-            RemoveButton { confirmingRemoval = a }
+            RemoveButton(label: "Sign out of \(a.email)", identifier: "removeAccount-\(a.poolKey)") {
+                confirmingRemoval = a
+            }
+            .disabled(!model.canEditConfig)
         }
         .padding(.vertical, 8).padding(.horizontal, 14)
     }
 }
 
 private struct RemoveButton: View {
+    let label: String
+    let identifier: String
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
     var body: some View {
         let t = Tokens(scheme)
-        Image(systemName: "trash")
-            .font(.system(size: 12))
-            .foregroundStyle(hovering ? t.red : t.text2)
-            .frame(width: 24, height: 24)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovering ? t.card : .clear))
-            .contentShape(Rectangle())
-            .onTapGesture(perform: action)
-            .onHover { hovering = $0 }
+        Button(action: action) {
+            Image(systemName: "trash")
+                .font(.system(size: 12))
+                .foregroundStyle(hovering ? t.red : t.text2)
+                .frame(width: 24, height: 24)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovering ? t.card : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
     }
 }
 

@@ -150,8 +150,10 @@ struct MenuView: View {
             Spacer(minLength: 8)
             HStack(spacing: 1) {
                 TBtn(icon: "arrow.clockwise", help: "Refresh") { model.refreshAndToast() }
+                    .disabled(!model.canEditConfig)
                 TBtn(icon: "chart.bar", help: "Usage stats") { onOpenStats() }
                 TBtn(icon: "plus", help: "Add account") { openPanel(.add) }
+                    .disabled(!model.canEditConfig)
                 TBtn(icon: "gearshape", help: "Settings") { openPanel(.settings) }
                 TBtn(icon: "power", help: "Quit") { NSApplication.shared.terminate(nil) }
             }
@@ -164,7 +166,18 @@ struct MenuView: View {
     private func groups(_ t: Tokens) -> some View {
         VStack(spacing: 0) {
             let present = ORDER.filter { !model.accounts(for: $0).isEmpty }
-            if present.isEmpty {
+            if model.configLoadError != nil {
+                VStack(spacing: 10) {
+                    Label("Couldn’t load accounts", systemImage: "exclamationmark.triangle")
+                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(t.amber)
+                    Text("Open Settings to repair and reload the configuration.")
+                        .font(.system(size: 11)).foregroundStyle(t.text2)
+                        .multilineTextAlignment(.center)
+                    Button("Settings") { openPanel(.settings) }
+                        .buttonStyle(.plain).foregroundStyle(t.accent)
+                }
+                .padding(24)
+            } else if present.isEmpty {
                 emptyState(t)
             } else {
                 ForEach(Array(present.enumerated()), id: \.element) { gi, g in
@@ -278,28 +291,32 @@ private struct TBtn: View {
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
-    @State private var pressing = false
 
     var body: some View {
         let t = Tokens(scheme)
-        Image(systemName: icon)
-            .font(.system(size: 13.5, weight: .medium))
-            .foregroundStyle(hovering ? t.text : t.text2)
-            .frame(width: 26, height: 26)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(hovering ? t.card : Color.clear)
-            )
-            .scaleEffect(pressing ? 0.92 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: pressing)
-            .contentShape(Rectangle())
-            .onTapGesture(perform: action)
-            .onHover { hovering = $0 }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in pressing = true }
-                    .onEnded { _ in pressing = false }
-            )
-            .help(help)
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(hovering ? t.text : t.text2)
+                .frame(width: 26, height: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(hovering ? t.card : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(ToolbarPressStyle())
+        .onHover { hovering = $0 }
+        .help(help)
+        .accessibilityLabel(help)
+        .accessibilityIdentifier("toolbar-\(icon)")
+    }
+}
+
+private struct ToolbarPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

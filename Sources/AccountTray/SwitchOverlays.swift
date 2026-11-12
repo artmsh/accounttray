@@ -122,7 +122,7 @@ private struct ConfirmCard<Badge: View>: View {
             .frame(width: 264)
             .background(
                 RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .fill(t.bg))
+                    .fill(t.confirmation))
             .overlay(
                 RoundedRectangle(cornerRadius: 15, style: .continuous)
                     .strokeBorder(t.hairOut, lineWidth: 0.5))

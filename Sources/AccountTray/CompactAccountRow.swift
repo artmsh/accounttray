@@ -127,23 +127,27 @@ struct CompactAccountRow: View {
     }
 
     private func useButton(_ t: Tokens) -> some View {
-        Text("Use")
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(hoverUse ? Color.white : t.text)
-            .padding(.vertical, 3)
-            .padding(.horizontal, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(hoverUse ? t.accent : t.cardHi)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(t.hairOut, lineWidth: hoverUse ? 0 : 0.5)
-            )
-            .fixedSize()
-            .contentShape(Rectangle())
-            .onTapGesture { onUse() }
-            .onHover { hoverUse = $0 }
+        Button(action: onUse) {
+            Text("Use")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(hoverUse ? Color.white : t.text)
+                .padding(.vertical, 3)
+                .padding(.horizontal, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(hoverUse ? t.accent : t.cardHi)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(t.hairOut, lineWidth: hoverUse ? 0 : 0.5)
+                )
+                .fixedSize()
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hoverUse = $0 }
+        .accessibilityLabel("Use \(account.email)")
+        .accessibilityIdentifier("useAccount-\(account.poolKey)")
     }
 
     @State private var hoverUse = false
@@ -157,7 +161,10 @@ struct CompactAccountRow: View {
             case .windowed:
                 ForEach(vm.windows.prefix(2)) { win in
                     CompactMetric(label: win.label, remaining: win.remaining,
-                                  usedPct: win.usedPct)
+                                  usedPct: win.usedPct, caption: vm.compactWindowsNeedScopes ? win.scope : nil)
+                        .help(win.title)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(win.title), \(win.usedPct)% used")
                 }
                 Spacer(minLength: 4)
                 if let banked = vm.resetCreditCount {
@@ -181,6 +188,9 @@ struct CompactAccountRow: View {
                     }
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(t.text3)
+                    .help(vm.primaryResetHelp ?? "")
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(vm.primaryResetHelp ?? reset)
                 }
 
             case .balance:
