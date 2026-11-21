@@ -336,6 +336,19 @@ struct RowVM {
         /// the row back (`FetchFailure.needsLogin`). Distinct from `.failed`, which the next
         /// refresh may clear on its own.
         case needsLogin
+        /// A router-owned account (`Account.refreshedBy`) whose stored token was refused. The
+        /// login is live in the router, and AccountTray may not refresh it, so this is neither a
+        /// sign-out nor a failure the next refresh clears: a quiet line, no action.
+        case routerOwned
+    }
+    /// What a `.routerOwned` row says, naming the owner.
+    static func routerOwnedText(_ owner: String) -> String {
+        "refreshed by \(owner) · usage unavailable here"
+    }
+    /// The longer form, for the tooltip and accessibility label.
+    static func routerOwnedHelp(_ owner: String) -> String {
+        "Refreshed by \(owner). AccountTray does not refresh this login, and the access token it "
+            + "holds has expired, so usage is not readable here. Nothing is wrong with the login."
     }
     /// What a `.needsLogin` row says: an OAuth grant is signed out, a pasted key was rejected.
     static func needsLoginText(_ provider: ProviderID) -> String {
@@ -425,7 +438,9 @@ struct RowVM {
             extraSpending = false; extraLabel = "Extra"; extraIsOverage = true; notes = []
             credits = nil; renews = nil; resetCreditCount = nil; resetCreditText = nil
         case .failure(let error):
-            kind = FetchFailure.needsLogin(error) ? .needsLogin : .failed; plan = nil
+            if error is RouterOwnedTokenRefused { kind = .routerOwned }
+            else { kind = FetchFailure.needsLogin(error) ? .needsLogin : .failed }
+            plan = nil
             windows = []; primaryReset = nil; primaryResetHelp = nil
             buckets = []; staticLimits = []; extra = nil; extraLimit = nil
             extraSpending = false; extraLabel = "Extra"; extraIsOverage = true; notes = []

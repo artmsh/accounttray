@@ -2,7 +2,9 @@ import Foundation
 
 /// The Antigravity provider (persisted as `gemini`). AccountTray signs in with Antigravity's own
 /// OAuth client and owns the resulting grant — refreshing it and writing it back to the pool — so
-/// no account depends on `agy` being installed, running, or signed in as that account.
+/// no account depends on `agy` being installed, running, or signed in as that account. A
+/// router-owned account (`Account.refreshedBy`) is the exception: read, and refreshed in memory,
+/// but never written back.
 public struct GeminiProvider: Provider {
     public enum ProviderError: Error, Equatable {
         case http(Int)
@@ -20,6 +22,9 @@ public struct GeminiProvider: Provider {
     let http: HTTPClient
     /// Where a refreshed credential is written back. `nil` only in tests that never refresh.
     let pool: KeychainPool?
+    /// Refreshed access tokens of router-owned accounts, which are never written back: without it
+    /// every poll after the hourly expiry would exchange again.
+    let routerOwnedTokens = GeminiTokenMemo()
 
     public init(http: HTTPClient = URLSessionHTTPClient(), pool: KeychainPool? = nil) {
         self.http = http; self.pool = pool
@@ -69,8 +74,18 @@ public struct GeminiProvider: Provider {
 
     /// The credential to fetch with, refreshed within ~60 s of expiry. Google refresh tokens do not
     /// rotate, so — unlike Claude's — an exchange cannot spend the stored token and needs no ledger.
-    func usableCredential(_ c: GeminiCred, account: Account) async throws -> GeminiCred {
+    ///
+    /// A router-owned account (`Account.refreshedBy`, switchyard#186) is refreshed in memory only.
+    /// Because the token does not rotate, AccountTray and the router refreshing the same grant
+    /// side by side is safe; writing back is not — the vault item is the router's import source.
+    func usableCredential(_ stored: GeminiCred, account: Account) async throws -> GeminiCred {
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        var c = stored
+        if account.isRouterOwned, let memo = await routerOwnedTokens.get(account.poolKey),
+           memo.refreshToken == c.refreshToken, memo.clientID == c.clientID, memo.expiryDate > c.expiryDate {
+            c.accessToken = memo.accessToken; c.expiryDate = memo.expiryDate
+            if !memo.idToken.isEmpty { c.idToken = memo.idToken }
+        }
         guard c.expiryDate - 60_000 <= nowMs, !c.refreshToken.isEmpty else { return c }
         let (data, status) = try await http.send(
             OAuthBuilders.googleRefresh(refreshToken: c.refreshToken, clientID: c.clientID))
@@ -94,6 +109,10 @@ public struct GeminiProvider: Provider {
         // vault item on every hourly refresh.
         fresh.project = c.project
         fresh.tier = c.tier
+        if account.isRouterOwned {
+            await routerOwnedTokens.set(fresh, for: account.poolKey)
+            return fresh
+        }
         do { try pool?.save(.gemini(fresh), for: account) }
         catch {
             NSLog("antigravity: could not store the refreshed credential for %@: %@ — the next fetch refreshes again",
@@ -108,6 +127,8 @@ public struct GeminiProvider: Provider {
         let project = load.project ?? c.project, tier = load.tier ?? c.tier
         guard project != c.project || tier != c.tier else { return }
         c.project = project; c.tier = tier
+        // The router's import already carries what it needs; its vault item is not ours to edit.
+        guard !account.isRouterOwned else { return }
         do { try pool?.save(.gemini(c), for: account) }
         catch {
             NSLog("antigravity: could not store the Code Assist project for %@: %@",
@@ -139,4 +160,11 @@ public struct GeminiProvider: Provider {
 
     /// Not switchable, and AccountTray no longer reads `agy`'s sign-in: there is no active account.
     public func currentActiveEmail() -> String? { nil }
+}
+
+/// In-process access tokens, by `Account.poolKey`, for grants AccountTray may refresh but not store.
+actor GeminiTokenMemo {
+    private var byKey: [String: GeminiCred] = [:]
+    func get(_ key: String) -> GeminiCred? { byKey[key] }
+    func set(_ c: GeminiCred, for key: String) { byKey[key] = c }
 }

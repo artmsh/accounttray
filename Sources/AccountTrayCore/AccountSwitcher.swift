@@ -14,6 +14,10 @@ public struct AccountSwitcher: Sendable {
     public enum SwitchError: Error, Equatable {
         case noCredential
         case notSwitchable(ProviderID)
+        /// The pool copy of a router-owned grant holds a refresh token the router has already
+        /// spent; installing it would have the CLI present it again — reuse, which can revoke the
+        /// router's login (switchyard#186).
+        case routerOwned
     }
 
     let pool: KeychainPool
@@ -31,6 +35,7 @@ public struct AccountSwitcher: Sendable {
     /// - Throws: `SwitchError`, or the store error when an adoption could not be saved — in which
     ///   case nothing native has been overwritten.
     public func activate(_ target: Account, candidates: [Account]) async throws {
+        guard !target.isRouterOwned else { throw SwitchError.routerOwned }
         switch target.provider {
         case .codex:
             try adoptDepartingCodex(candidates: candidates)
@@ -64,7 +69,8 @@ public struct AccountSwitcher: Sendable {
             }
             return
         }
-        guard pool.load(for: owner) != .codex(live) else { return }
+        // A router-owned slot is the router's import source, not a copy for AccountTray to update.
+        guard !owner.isRouterOwned, pool.load(for: owner) != .codex(live) else { return }
         try pool.save(.codex(live), for: owner)
     }
 

@@ -30,13 +30,38 @@ public struct Account: Codable, Sendable, Hashable {
     public var label: String?
     public var gcpProject: String?
     public var baseURL: String?
+    /// Who rotates this account's OAuth grant when it is not AccountTray: `"switchyard"` once the
+    /// router has imported the vault item (`switchyard secrets-import`, switchyard#186). Codex
+    /// rotates refresh tokens and treats a spent one presented again as reuse, which can revoke the
+    /// whole grant, so an account with an owner here is read-only to AccountTray: no refresh
+    /// exchange, no write back to the pool, no "Use". Any non-nil value counts — an owner this
+    /// build does not know is still not AccountTray. Optional and omitted when nil, so existing
+    /// `config.json` entries decode unchanged.
+    public var refreshedBy: String?
     public init(provider: ProviderID, email: String, label: String? = nil,
-                gcpProject: String? = nil, baseURL: String? = nil) {
+                gcpProject: String? = nil, baseURL: String? = nil, refreshedBy: String? = nil) {
         self.provider = provider; self.email = email; self.label = label
-        self.gcpProject = gcpProject; self.baseURL = baseURL
+        self.gcpProject = gcpProject; self.baseURL = baseURL; self.refreshedBy = refreshedBy
     }
     /// Stable key for the app's Keychain pool item.
     public var poolKey: String { "\(provider.rawValue):\(email)" }
+
+    /// The router that imports AccountTray's Codex and Antigravity grants.
+    public static let switchyard = "switchyard"
+    /// Providers whose grants switchyard imports, and so the only ones the marker is offered on.
+    public static let routerOwnableProviders: Set<ProviderID> = [.codex, .gemini]
+    /// Another process is this grant's only rotator; AccountTray must not refresh or rewrite it.
+    public var isRouterOwned: Bool { refreshedBy != nil }
+}
+
+/// A router-owned account's stored access token was refused, and AccountTray may not refresh it:
+/// the router holds the live pair. Not a sign-out — the login is fine, AccountTray just cannot
+/// read its usage — so it is a type of its own, outside the provider error enums that
+/// `FetchFailure.needsLogin` maps to "Sign in again".
+public struct RouterOwnedTokenRefused: Error, Equatable, Sendable {
+    public let owner: String
+    public let status: Int
+    public init(owner: String, status: Int) { self.owner = owner; self.status = status }
 }
 
 // MARK: - Per-provider credentials (stored in the app pool)

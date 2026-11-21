@@ -23,9 +23,19 @@ code does not itself call by that name.
 
 ### account
 
-A configured identity: `Account { provider, email, label?, gcpProject?, baseURL? }`. It carries no
+A configured identity: `Account { provider, email, label?, gcpProject?, baseURL?, refreshedBy? }`. It carries no
 secret; it is the *reference* under which a [credential](#credential) is stored and a
 [usage report](#usage-report) is fetched.
+[`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
+
+### router-owned account (refreshed by switchyard)
+
+An account with `Account.refreshedBy` set (`"switchyard"`; `isRouterOwned`), because the router
+imported its grant and is now its only rotator (switchyard#186). AccountTray never runs a refresh
+exchange for it, never writes it back to the [app pool](#app-pool-also-credential-pool), and does not
+[switch](#switching) to it. A refused Codex token throws `RouterOwnedTokenRefused`, which the row shows
+as `.routerOwned`, not `.needsLogin`. Antigravity refreshes in memory only (`GeminiTokenMemo`).
+Offered on Codex and Antigravity (`Account.routerOwnableProviders`).
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
 
 ### pool key
@@ -394,8 +404,11 @@ an API key.
 ### row view-model (`RowVM`)
 
 The mapping from a `UsageReport` (or a failure, or nothing yet) to the fields one popover row draws,
-including its `kind`: `loading`, `failed`, `needsLogin`, `windowed`, `buckets`, `balance`, `spend`,
-`unavailable`. A `.failed` row reads "unavailable — retrying" and waits for the next refresh. A
+including its `kind`: `loading`, `failed`, `needsLogin`, `routerOwned`, `windowed`, `buckets`,
+`balance`, `spend`, `unavailable`. A `.routerOwned` row reads "refreshed by switchyard · usage
+unavailable here" in the quiet `text2` register, with no action: the token AccountTray holds for a
+[router-owned account](#router-owned-account-refreshed-by-switchyard) was refused, and refreshing it
+is the router's job. A `.failed` row reads "unavailable — retrying" and waits for the next refresh. A
 `.needsLogin` row reads "signed out" and offers "Sign in again", because only a new grant fixes it
 (`FetchFailure.needsLogin`). `.unavailable` is the opposite of both — a working account
 whose row prints a [usage-unavailable](#usage-unavailable) sentence — and the two must never be

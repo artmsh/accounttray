@@ -235,6 +235,35 @@ struct SettingsView: View {
 
     @ViewBuilder
     private func accountRow(_ a: Account, _ t: Tokens) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            accountLine(a, t)
+            if Account.routerOwnableProviders.contains(a.provider) {
+                refreshedByToggle(a, t)
+            }
+        }
+    }
+
+    /// The router-owned marker (switchyard#186). Offered only on providers whose grants
+    /// switchyard imports; off by default. On, AccountTray stops refreshing and rewriting the
+    /// account's stored grant and stops offering "Use".
+    private func refreshedByToggle(_ a: Account, _ t: Tokens) -> some View {
+        Toggle(isOn: Binding(
+            get: { a.isRouterOwned },
+            set: { model.setRefreshedBySwitchyard($0, for: a) }
+        )) {
+            Text("Refreshed by switchyard")
+                .font(.system(size: 11)).foregroundStyle(t.text2)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.mini)
+        .disabled(!model.canEditConfig)
+        .help("Switchyard imported this login and is now its only refresher. AccountTray reads usage with the token it holds, never refreshes or rewrites it, and does not offer Use.")
+        .accessibilityIdentifier("refreshedBySwitchyard-\(a.poolKey)")
+        .padding(.leading, 14 + 22 + 9).padding(.trailing, 14).padding(.bottom, 8).padding(.top, -4)
+    }
+
+    @ViewBuilder
+    private func accountLine(_ a: Account, _ t: Tokens) -> some View {
         HStack(spacing: 9) {
             ProviderChip(provider: a.provider, size: 22)
             VStack(alignment: .leading, spacing: 2) {

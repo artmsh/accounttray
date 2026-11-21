@@ -746,6 +746,17 @@ which opens the add panel preset to the row's provider. Signing in or pasting a 
 email replaces the stored credential in place. `.failed` says "unavailable — retrying" and has no action,
 because nothing the user can do will fix it sooner.
 
+### The refreshed-by-switchyard line
+
+A [router-owned](docs/CONFIG.md#refreshed-by-switchyard-router-owned-accounts) account whose stored
+token was refused (`RowVM.Kind.routerOwned`) reads "refreshed by switchyard · usage unavailable here"
+with an `arrow.triangle.2.circlepath` glyph, in `Tokens.text2` like the unavailable line. It has no
+action and no amber: the login is live in the router, a sign-in here would mint a grant the router
+never sees, and the next refresh will not change it. The tooltip and accessibility label carry the
+full sentence. The mark itself is a mini switch, "Refreshed by switchyard", under each Codex and
+Antigravity account in Settings, indented to the account's text column. A marked account shows no
+**Use**.
+
 ### Add-account email suggestions
 
 The email field offers the addresses existing accounts already use, through the system completion

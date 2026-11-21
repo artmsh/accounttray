@@ -92,6 +92,12 @@ menu-bar **＋**; credentials sit in the app's Keychain pool or a vault. Provide
 switching semantics, the optional Antigravity `gcpProject` panel and usage pricing:
 [`docs/CONFIG.md`](docs/CONFIG.md).
 
+A Codex or Antigravity login that switchyard has imported is the
+router's to refresh: turn on **Refreshed by switchyard** under the account in Settings (or set
+`"refreshedBy": "switchyard"` on its `config.json` entry). AccountTray then never refreshes or
+rewrites that grant, and does not offer **Use** for it (switchyard#186;
+[`docs/CONFIG.md`](docs/CONFIG.md#refreshed-by-switchyard-router-owned-accounts)).
+
 ## Development
 
 ```sh

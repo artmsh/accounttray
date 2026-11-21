@@ -20,6 +20,37 @@ current login is never refreshed out from under it: AccountTray adopts Claude Co
 instead, and when both copies have expired it refreshes once and writes the new pair back into
 Claude Code's item.
 
+### Refreshed by switchyard (router-owned accounts)
+
+Once switchyard has imported an account's vault item
+(`switchyard secrets-import`, switchyard#186), the router is that grant's only rotator. Codex
+rotates its refresh token and rejects a spent one, and presenting a spent one again can revoke the
+whole grant, so AccountTray must stop refreshing it. Turn on **Settings → Accounts → Refreshed by
+switchyard** under each imported Codex and Antigravity account (off by default), or set it in
+`config.json`:
+
+```json
+{"provider": "codex", "email": "you@example.com", "refreshedBy": "switchyard"}
+```
+
+For a marked account AccountTray:
+
+- **Codex** — reads `/wham/usage` with the access token it holds and never calls the refresh
+  exchange. Once that token is refused (it lives about ten days) the row reads *refreshed by
+  switchyard · usage unavailable here*, quietly, with no *Sign in again*. If the Codex CLI is signed
+  in as the same account, its `auth.json` is read for the fetch but not copied into the pool. The
+  account offers no **Use**: installing the pool copy would hand the CLI a refresh token the router
+  has already spent.
+- **Antigravity** — still refreshes the access token, because Google refresh tokens do not rotate
+  and refreshing beside the router is safe, but keeps the result in memory and never writes it,
+  or the `project`/`tier` it learns, back to the vault item.
+
+Signing in again for a marked account keeps the mark, and the new grant lands in AccountTray's pool
+only; the router does not see it until it is imported again. Claude accounts have no mark, because
+switchyard does not import them. Any non-empty `refreshedBy` value counts as router-owned. A build
+older than this one ignores the key and drops it on its next save, so check the mark after rolling
+back.
+
 ## Providers
 
 | Provider | Quota source | Switchable |

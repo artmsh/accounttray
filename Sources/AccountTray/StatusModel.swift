@@ -132,11 +132,14 @@ final class StatusModel: ObservableObject {
         guard canEditConfig else { return }
         if let i = config.accounts.firstIndex(where: { $0.poolKey == a.poolKey }) {
             // Signing in again replaces the credential, not the hand-edited config: the add flow
-            // knows nothing of a label, gcpProject or baseURL, so it must not wipe them.
+            // knows nothing of a label, gcpProject, baseURL or refreshedBy, so it must not wipe
+            // them. A new sign-in for a router-owned account stays router-owned: it is the user
+            // who knows whether the router imports the new grant too.
             var merged = a
             merged.label = a.label ?? config.accounts[i].label
             merged.gcpProject = a.gcpProject ?? config.accounts[i].gcpProject
             merged.baseURL = a.baseURL ?? config.accounts[i].baseURL
+            merged.refreshedBy = a.refreshedBy ?? config.accounts[i].refreshedBy
             if config.accounts[i] != merged { config.accounts[i] = merged; persist() }
         } else {
             config.accounts.append(a)
@@ -172,6 +175,19 @@ final class StatusModel: ObservableObject {
         signOutTarget = nil
         removeAccount(a)
         flash("Signed out \(a.email)", icon: "checkmark", color: .green)
+    }
+
+    /// Marks an account as refreshed by switchyard (or clears the mark), by `poolKey`: the flag is
+    /// part of `Account`'s identity, so the row the caller holds may already be stale. Refreshes,
+    /// because the account's report is keyed by the old value and the fetch path changes with it.
+    func setRefreshedBySwitchyard(_ on: Bool, for a: Account) {
+        guard canEditConfig, Account.routerOwnableProviders.contains(a.provider),
+              let i = config.accounts.firstIndex(where: { $0.poolKey == a.poolKey }) else { return }
+        let owner = on ? Account.switchyard : nil
+        guard config.accounts[i].refreshedBy != owner else { return }
+        config.accounts[i].refreshedBy = owner
+        persist()
+        Task { await refresh() }
     }
 
     func removeAccount(_ a: Account) {
@@ -229,7 +245,10 @@ final class StatusModel: ObservableObject {
 
     func isActive(_ a: Account) -> Bool { activeByProvider[a.provider] == a.email }
 
-    func canSwitch(_ a: Account) -> Bool { ProviderCapability.of(a.provider).supportsSwitch }
+    /// A router-owned account is never installed into its CLI: see `AccountSwitcher.SwitchError.routerOwned`.
+    func canSwitch(_ a: Account) -> Bool {
+        ProviderCapability.of(a.provider).supportsSwitch && !a.isRouterOwned
+    }
 
     /// - Returns: whether the account was actually made active. Callers toast on the result;
     ///   a missing credential or an unsupported provider is a failure, not a silent no-op.

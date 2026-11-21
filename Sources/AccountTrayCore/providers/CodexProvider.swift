@@ -33,7 +33,7 @@ public struct CodexProvider: Provider {
         var (live, status) = (try? await fetchLiveSnapshot(accessToken: c.accessToken, accountId: c.accountId)) ?? (nil, 0)
         if status == 401 || status == 403 {
             let fromCLI: Bool
-            (c, fromCLI) = try await recover(c, account: account)
+            (c, fromCLI) = try await recover(c, account: account, refusedWith: status)
             (live, status) = (try? await fetchLiveSnapshot(accessToken: c.accessToken, accountId: c.accountId)) ?? (nil, 0)
             // The CLI refreshes its token only when it runs, and an access token lives ten days, so
             // an idle CLI's token being refused is not a dead login. It is the CLI's to refresh; the
@@ -70,12 +70,23 @@ public struct CodexProvider: Provider {
     /// holds (`refresh_token_reused`). So that account adopts `auth.json`. Any other account's
     /// pool copy is the only one there is, and is refreshed here, once per refresh token.
     ///
+    /// A router-owned account (`Account.refreshedBy`, switchyard#186) is never refreshed and never
+    /// written: the router rotated the pair after importing it, so the pool's refresh token is
+    /// spent, and presenting it again is the reuse that can revoke the router's grant. Its
+    /// `auth.json` may still be read when the CLI is signed in as it — the CLI's own login — but
+    /// is not copied into the pool. Otherwise the refusal is final for this fetch:
+    /// `RouterOwnedTokenRefused`, which the row shows as a quiet "refreshed by switchyard".
+    ///
     /// - Returns: the credential, and whether it is the CLI's own copy.
-    private func recover(_ c: CodexCred, account: Account) async throws -> (CodexCred, fromCLI: Bool) {
+    private func recover(_ c: CodexCred, account: Account,
+                         refusedWith status: Int) async throws -> (CodexCred, fromCLI: Bool) {
         if let data = try? Data(contentsOf: authURL), let live = try? CodexAuthFile.parse(data),
            live.accountId == c.accountId {
-            if live != c { save(live, account) }
+            if live != c && !account.isRouterOwned { save(live, account) }
             return (live, true)
+        }
+        if let owner = account.refreshedBy {
+            throw RouterOwnedTokenRefused(owner: owner, status: status)
         }
         guard !c.refreshToken.isEmpty else { throw ProviderError.refreshRejected(0) }
         let fresh = try await ledger.exchange(c.refreshToken) { [http] in
@@ -92,6 +103,8 @@ public struct CodexProvider: Provider {
     }
 
     private func save(_ c: CodexCred, _ account: Account) {
+        // Belt and braces for `recover`: the router's vault item is not ours to rewrite.
+        guard !account.isRouterOwned else { return }
         do { try pool?.save(.codex(c), for: account) }
         catch {
             NSLog("codex: could not store the refreshed credential for %@: %@",

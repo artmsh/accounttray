@@ -257,6 +257,24 @@ struct CompactAccountRow: View {
                 .foregroundStyle(t.amber)
                 Spacer(minLength: 0)
 
+            case .routerOwned:
+                // Same quiet register as `.unavailable`: `text2`, no amber, no action — the login
+                // is fine, it just belongs to the router (switchyard#186).
+                let owner = account.refreshedBy ?? Account.switchyard
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 10))
+                    Text(RowVM.routerOwnedText(owner))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .font(.system(size: 10.5, design: .monospaced))
+                .foregroundStyle(t.text2)
+                .help(RowVM.routerOwnedHelp(owner))
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(RowVM.routerOwnedHelp(owner))
+                Spacer(minLength: 0)
+
             case .needsLogin:
                 HStack(spacing: 4) {
                     Image(systemName: "person.crop.circle.badge.exclamationmark")
@@ -325,7 +343,7 @@ struct AccountDetail: View {
                 if !vm.staticLimits.isEmpty {
                     staticLimits(t, vm.staticLimits)
                 }
-            case .balance, .spend, .unavailable, .loading, .failed, .needsLogin:
+            case .balance, .spend, .unavailable, .loading, .failed, .needsLogin, .routerOwned:
                 EmptyView()
             }
 

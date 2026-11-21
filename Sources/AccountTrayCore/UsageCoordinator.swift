@@ -48,6 +48,9 @@ public enum FetchFailure {
         case is CodexProvider.ProviderError:
             // Both cases are thrown only after `auth.json` and a refresh have been tried.
             return true
+        case is RouterOwnedTokenRefused:
+            // The router's login is live; a sign-in here would mint a grant the router never sees.
+            return false
         case APIKeyError.invalidKey:
             return true
         case DeepSeekProvider.ProviderError.http(let status):

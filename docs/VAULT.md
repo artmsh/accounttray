@@ -112,8 +112,8 @@ changes.
 ## Consumer contract
 
 Other programs read AccountTray's vault items directly. `switchyard` serves router traffic from the
-`codex` and `gemini` (Antigravity) items. It writes refreshed Codex tokens back, and keeps refreshed
-Antigravity tokens in its own memory.
+`codex` and `gemini` (Antigravity) items. Since switchyard#186 it reads them once, at
+`switchyard secrets-import`, and refreshes its own copy from then on (see below).
 For those two kinds, the item name, the tag and the field names below are an interface, pinned by
 `vaultItemShapeIsAConsumerContract` in `KeychainPoolTests`. Renaming any of them breaks the reader
 silently, so a change here needs a matching change in every consumer first.
@@ -127,7 +127,7 @@ Each item is named `accounttray/<provider>:<email>` (`VaultSecretStore.itemName`
 
 | Tag | Field | Meaning |
 |---|---|---|
-| `codex` | `accessToken`, `idToken`, `refreshToken` | ChatGPT OAuth tokens. The refresh token rotates, so a consumer that refreshes must write the new pair back to the item, as switchyard does. |
+| `codex` | `accessToken`, `idToken`, `refreshToken` | ChatGPT OAuth tokens. The refresh token rotates, so only one party may refresh a grant: AccountTray, or a consumer that imported it and that AccountTray marks as its refresher. |
 | | `accountId` | ChatGPT account id, sent as the `ChatGPT-Account-Id` header |
 | | `lastRefresh` | RFC 3339, carried verbatim from Codex's `auth.json` |
 | `gemini` | `accessToken`, `refreshToken`, `idToken`, `scope`, `tokenType` | Google OAuth grant. The refresh token does **not** rotate, so any reader may refresh. |
@@ -140,6 +140,13 @@ The tag is `gemini` although the UI says Antigravity, because renaming it would 
 account. Optional fields are omitted from the JSON, never written as `null`. AccountTray writes an
 item at sign-in, after every token refresh, and when `loadCodeAssist` reports a different `project`
 or `tier`.
+
+Since switchyard#186 the router imports the `codex` and `gemini` items into its own secret store and
+refreshes its copy there; it no longer reads or writes the vault item. From then on the router is the
+Codex grant's only rotator, and an AccountTray that refreshed its copy would spend the shared refresh
+token. Mark each imported account **Refreshed by switchyard** in Settings (`refreshedBy` in
+`config.json`, see [`CONFIG.md`](CONFIG.md#refreshed-by-switchyard-router-owned-accounts)): AccountTray
+then writes nothing to that item after sign-in, neither refreshed tokens nor `project`/`tier`.
 
 ## Tests
 
