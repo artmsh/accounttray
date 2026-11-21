@@ -186,13 +186,16 @@ final class StatusModel: ObservableObject {
         let owner = on ? Account.switchyard : nil
         guard config.accounts[i].refreshedBy != owner else { return }
         config.accounts[i].refreshedBy = owner
+        // A switch staged before the mark went on holds the unmarked copy; drop it.
+        if on, confirmTarget?.poolKey == a.poolKey { confirmTarget = nil }
         persist()
         Task { await refresh() }
     }
 
     func removeAccount(_ a: Account) {
         guard canEditConfig else { return }
-        config.accounts.removeAll { $0 == a }
+        // By `poolKey`, like the credential below: a caller's copy may predate a marker change.
+        config.accounts.removeAll { $0.poolKey == a.poolKey }
         do { try pool.delete(a) }
         catch { NSLog("sign out: could not delete credential for %@: %@", a.poolKey, String(describing: error)) }
         persist()
@@ -256,8 +259,12 @@ final class StatusModel: ObservableObject {
     /// Async because the departing Claude Code credential may need a `/profile` call to be
     /// attributed before it is adopted into the pool — see `AccountSwitcher`.
     @discardableResult
-    func switchTo(_ a: Account) async -> Bool {
+    func switchTo(_ staged: Account) async -> Bool {
         guard canEditConfig else { return false }
+        // The configured entry, not the caller's copy: a confirmation staged before the account
+        // was marked router-owned still holds the unmarked value, and installing that would hand
+        // the CLI the router's spent refresh token.
+        guard let a = config.accounts.first(where: { $0.poolKey == staged.poolKey }) else { return false }
         do {
             try await switcher.activate(a, candidates: config.accounts)
             Task { await refresh() }

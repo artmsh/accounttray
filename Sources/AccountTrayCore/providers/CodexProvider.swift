@@ -85,7 +85,7 @@ public struct CodexProvider: Provider {
             if live != c && !account.isRouterOwned { save(live, account) }
             return (live, true)
         }
-        if let owner = account.refreshedBy {
+        if account.isRouterOwned, let owner = account.refreshedBy {
             throw RouterOwnedTokenRefused(owner: owner, status: status)
         }
         guard !c.refreshToken.isEmpty else { throw ProviderError.refreshRejected(0) }

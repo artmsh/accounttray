@@ -51,7 +51,9 @@ public struct Account: Codable, Sendable, Hashable {
     /// Providers whose grants switchyard imports, and so the only ones the marker is offered on.
     public static let routerOwnableProviders: Set<ProviderID> = [.codex, .gemini]
     /// Another process is this grant's only rotator; AccountTray must not refresh or rewrite it.
-    public var isRouterOwned: Bool { refreshedBy != nil }
+    /// All or nothing: a `refreshedBy` hand-set on a provider switchyard does not import (Claude)
+    /// is ignored everywhere, rather than blocking "Use" while the refresh carries on.
+    public var isRouterOwned: Bool { refreshedBy != nil && Self.routerOwnableProviders.contains(provider) }
 }
 
 /// A router-owned account's stored access token was refused, and AccountTray may not refresh it:

@@ -47,7 +47,8 @@ For a marked account AccountTray:
 
 Signing in again for a marked account keeps the mark, and the new grant lands in AccountTray's pool
 only; the router does not see it until it is imported again. Claude accounts have no mark, because
-switchyard does not import them. Any non-empty `refreshedBy` value counts as router-owned. A build
+switchyard does not import them; a `refreshedBy` hand-set on a Claude entry is ignored. On a Codex
+or Antigravity entry any `refreshedBy` value counts as router-owned. A build
 older than this one ignores the key and drops it on its next save, so check the mark after rolling
 back.
 

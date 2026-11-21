@@ -6,13 +6,9 @@ import AccountTrayCore
 /// failing: the row says who refreshes it, quietly, and offers neither "Sign in again" nor "Use".
 @MainActor
 final class RouterOwnedRowTests: XCTestCase {
-    private var configURL: URL!
+    private let configURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("router-owned-\(UUID().uuidString).json")
 
-    override func setUp() {
-        super.setUp()
-        configURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("router-owned-\(UUID().uuidString).json")
-    }
     override func tearDown() {
         try? FileManager.default.removeItem(at: configURL)
         super.tearDown()
@@ -65,6 +61,35 @@ final class RouterOwnedRowTests: XCTestCase {
         m.config.accounts = [claude]
         m.setRefreshedBySwitchyard(true, for: claude)
         XCTAssertFalse(m.config.accounts[0].isRouterOwned)
+    }
+
+    /// A "Use" confirmation staged before the mark went on holds the unmarked copy. Neither the
+    /// stale confirmation nor a direct `switchTo` with that copy may install the router's grant.
+    func testAStaleUnmarkedCopyCannotSwitchAfterMarking() async throws {
+        let sandbox = TestSandbox()
+        let plain = Account(provider: .codex, email: "a@x")
+        try sandbox.pool.save(.codex(CodexCred(accessToken: "at", accountId: "acct-1", idToken: "id",
+                                               refreshToken: "rt-spent", lastRefresh: "")), for: plain)
+        let m = sandbox.model()
+        m.config.accounts = [plain]
+        m.requestSwitch(plain)
+        XCTAssertEqual(m.confirmTarget, plain)
+        m.setRefreshedBySwitchyard(true, for: plain)
+        XCTAssertNil(m.confirmTarget, "the staged switch must be dropped")
+        let switched = await m.switchTo(plain)
+        XCTAssertFalse(switched)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sandbox.locations.codexAuthURL.path),
+                       "the router's spent refresh token was installed into auth.json")
+    }
+
+    /// A stale copy still signs the row out: removal goes by `poolKey`.
+    func testRemovingAStaleCopyRemovesTheRow() {
+        let m = model()
+        let plain = Account(provider: .codex, email: "a@x")
+        m.config.accounts = [plain]
+        m.setRefreshedBySwitchyard(true, for: plain)
+        m.removeAccount(plain)
+        XCTAssertTrue(m.config.accounts.isEmpty)
     }
 
     /// Signing in again replaces the credential, not the marker.

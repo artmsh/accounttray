@@ -116,6 +116,12 @@ private func rig(_ http: CodexHTTP, authURL: URL = noAuthFile) throws -> (CodexP
     #expect(store.writes == 0)
 }
 
+@Test func theMarkerCountsOnlyWhereSwitchyardImports() {
+    #expect(Account(provider: .gemini, email: "a@x", refreshedBy: "switchyard").isRouterOwned)
+    #expect(Account(provider: .codex, email: "a@x", refreshedBy: "some-future-router").isRouterOwned)
+    #expect(!Account(provider: .claude, email: "a@x", refreshedBy: "switchyard").isRouterOwned)
+}
+
 @Test func routerOwnedRefusalIsNotASignOut() {
     #expect(!FetchFailure.needsLogin(RouterOwnedTokenRefused(owner: "switchyard", status: 401)))
 }
