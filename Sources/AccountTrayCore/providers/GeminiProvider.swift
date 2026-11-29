@@ -36,9 +36,13 @@ public struct GeminiProvider: Provider {
         var c = try await usableCredential(original, account: account)
         let h = ["Authorization": "Bearer \(c.accessToken)", "Content-Type": "application/json",
                  "User-Agent": "antigravity"]
+        // The daily endpoint reports the desktop app's quota. It includes the Gemini pool
+        // only for a recent versioned desktop user agent.
+        var summaryHeaders = h
+        summaryHeaders["User-Agent"] = "antigravity/2.36.0"
         let (summaryData, summaryStatus) = try await http.send(HTTPRequest(method: "POST",
-            url: URL(string: "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary")!,
-            headers: h, body: Data("{}".utf8)))
+            url: URL(string: "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary")!,
+            headers: summaryHeaders, body: Data("{}".utf8)))
         let summary = summaryStatus == 200 ? GeminiQuotaParser.parseQuotaSummary(summaryData) : nil
         let (lData, lStatus) = try await http.send(HTTPRequest(method: "POST",
             url: URL(string: "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")!,

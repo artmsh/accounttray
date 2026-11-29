@@ -178,7 +178,7 @@ private let geminiCred = Credential.gemini(GeminiCred(
 
 private let googleToken = "https://oauth2.googleapis.com/token"
 private let loadCodeAssist = "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
-private let quotaSummary = "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
+private let quotaSummary = "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
 private let availableModels = "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels"
 
 /// An expired grant is refreshed by AccountTray itself and the new token is written back to the
@@ -319,9 +319,8 @@ private let availableModels = "https://cloudcode-pa.googleapis.com/v1internal:fe
 
 @Test func antigravityProviderPrefersMergedQuotaSummary() async throws {
     let http = StubHTTPClient()
-    http.responses["https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"] =
-        .init(status: 200, body: Data(Fixtures.geminiLoad.utf8))
-    http.responses["https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"] =
+    http.responses[loadCodeAssist] = .init(status: 200, body: Data(Fixtures.geminiLoad.utf8))
+    http.responses[quotaSummary] =
         .init(status: 200, body: Data(Fixtures.antigravityQuotaSummary.utf8))
     let report = try await GeminiProvider(http: http).fetchUsage(
         geminiCred, account: Account(provider: .gemini, email: "a@x"))
@@ -330,6 +329,35 @@ private let availableModels = "https://cloudcode-pa.googleapis.com/v1internal:fe
     #expect(report.windows.map(\.usedPercent) == [25, 50, 75, 0])
     #expect(report.buckets.isEmpty)
     #expect(!http.seen.contains("https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota"))
+}
+
+@Test func antigravityUsesDesktopQuotaAndOmitsDisabledFiveHourMeters() async throws {
+    struct DesktopQuotaHTTP: HTTPClient {
+        func send(_ req: HTTPRequest) async throws -> (Data, Int) {
+            if req.url.absoluteString == quotaSummary {
+                #expect(req.headers["User-Agent"] == "antigravity/2.36.0")
+                return (Data(#"""
+                {"groups":[
+                  {"buckets":[
+                    {"bucketId":"gemini-weekly","remainingFraction":0,"resetTime":"2026-12-03T08:00:00Z"},
+                    {"bucketId":"gemini-5h","disabled":true,"remainingFraction":1,"resetTime":"2026-11-29T18:00:00Z"}]},
+                  {"buckets":[
+                    {"bucketId":"3p-weekly","remainingFraction":0,"resetTime":"2026-12-05T09:00:00Z"},
+                    {"bucketId":"3p-5h","disabled":true,"remainingFraction":1}]}
+                ]}
+                """#.utf8), 200)
+            }
+            #expect(req.url.absoluteString == loadCodeAssist)
+            return (Data(Fixtures.geminiLoad.utf8), 200)
+        }
+    }
+    let report = try await GeminiProvider(http: DesktopQuotaHTTP()).fetchUsage(
+        geminiCred, account: Account(provider: .gemini, email: "a@x"))
+    #expect(report.windows.map(\.label) == ["7d Gemini", "7d Claude + GPT"])
+    #expect(report.windows.map(\.usedPercent) == [100, 100])
+    #expect(report.windows.map(\.resetsAt) == [
+        DateParse.iso("2026-12-03T08:00:00Z"), DateParse.iso("2026-12-05T09:00:00Z"),
+    ])
 }
 
 @Test func quotaSummaryIgnoresUnknownAndMalformedBuckets() throws {

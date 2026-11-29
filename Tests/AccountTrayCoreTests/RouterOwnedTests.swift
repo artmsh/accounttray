@@ -180,7 +180,7 @@ private func rig(_ http: CodexHTTP, authURL: URL = noAuthFile) throws -> (CodexP
 
 private let googleToken = "https://oauth2.googleapis.com/token"
 private let loadCodeAssist = "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
-private let quotaSummary = "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
+private let quotaSummary = "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
 
 /// Google refresh tokens do not rotate, so refreshing alongside the router is safe; writing the
 /// result (or the project/tier `loadCodeAssist` reports) over the router's import source is not.

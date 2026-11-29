@@ -650,8 +650,9 @@ same 1 pt boundary — punched with `.blendMode(.destinationOut)` inside a `.com
 rather than painted, because the popover's ground is translucent material and no "divider colour"
 is right against it. A window that looks alarming in the menu bar has to look alarming when the
 popover is opened to find out why. `RowVM.windows` carry each window's elapsed mark
-(5h, 7d/1w, 30d/1m for Free ChatGPT plans). Antigravity maps its Gemini and Claude/GPT session +
-weekly buckets into the same vocabulary; the model fallback has no reset timestamp and stays the
+(5h, 7d/1w, 30d/1m for Free ChatGPT plans). Antigravity shows active five-hour and weekly
+limits for Gemini and Claude/GPT. When a weekly cap disables the five-hour limit for its pool,
+the weekly meter carries the reset. The model fallback has no reset timestamp and stays the
 plain two-part meter.
 
 ### Window titles and countdowns

@@ -39,8 +39,9 @@ public enum GeminiQuotaParser {
     /// Antigravity's authoritative merged-pool response. The endpoint returns four stable bucket
     /// ids: Gemini and third-party (Claude/GPT), each with a 5-hour and weekly window. Unknown
     /// buckets are deliberately ignored so an image or future quota cannot silently become a
-    /// blocking text-model meter. `nil` means the response is not a quota summary and permits the
-    /// provider's enterprise/legacy fallback; an empty array is an authoritative empty summary.
+    /// blocking text-model meter. A disabled bucket's fraction and reset are inactive.
+    /// `nil` permits the enterprise or legacy fallback. An empty array means the summary
+    /// has no active text-model windows.
     public static func parseQuotaSummary(_ data: Data) -> [Window]? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         let payload = (root["response"] as? [String: Any]) ?? root
@@ -52,6 +53,7 @@ public enum GeminiQuotaParser {
         var found: [String: Window] = [:]
         for bucket in groups.flatMap({ $0["buckets"] as? [[String: Any]] ?? [] }) {
             guard let id = bucket["bucketId"] as? String, let label = specs[id], found[id] == nil,
+                  bucket["disabled"] as? Bool != true,
                   let fraction = (bucket["remainingFraction"] as? NSNumber)?.doubleValue,
                   fraction.isFinite else { continue }
             let reset = (bucket["resetTime"] as? String).flatMap(DateParse.iso)
