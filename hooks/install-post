@@ -1,0 +1,17 @@
+#!/bin/sh
+# Install the AccountTray.app that BUILD (bundle.sh) left in $SRC into /Applications, through the
+# snapshot updater fed a local file:// sidecar: same verify, two-rename swap and exact-pid relaunch
+# as the CI channel. Replaces the launchd snapshot agent on this machine (uninstall it, or it
+# downgrades to the published snapshot within 10 min).
+set -eu
+app=$SRC/AccountTray.app
+pb() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Contents/Info.plist"; }
+short=$(pb ATSnapshotCommit)
+/usr/bin/ditto -c -k --keepParent "$app" "$OUT/app.zip"
+sha=$(/usr/bin/shasum -a 256 "$OUT/app.zip" | cut -d' ' -f1)
+/usr/bin/jq -n --arg c "$short" --arg v "$(pb CFBundleVersion)" --arg u "file://$OUT/app.zip" --arg s "$sha" \
+  '{shortCommit: $c, version: $v, assets: {zip: {url: $u, sha256: $s}}}' > "$OUT/snapshot.json"
+if ! "$SRC/packaging/accounttray-update.sh" --manifest-url "file://$OUT/snapshot.json"; then
+  osascript -e 'display notification "AccountTray install failed; see ~/.local/state/accounttray/post.log" with title "accounttray install" sound name "Basso"' >/dev/null 2>&1 || true
+  exit 1
+fi
