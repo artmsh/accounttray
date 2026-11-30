@@ -59,6 +59,30 @@ private final class FakeSecurity: @unchecked Sendable {
     #expect(SecurityCLISecretStore.quote(#"a "b" \c"#) == #""a \"b\" \\c""#)
 }
 
+/// `security -i` reads 4096-byte lines: a longer one runs as a truncated write and then fails
+/// (dk 986). A Claude item carrying `mcpOAuth` is ~7 KB, ~14 KB as hex, so it goes in argv — as
+/// Claude Code itself does for the same item.
+@Test func writeTooLongForInteractiveModeGoesInArgv() throws {
+    let fake = FakeSecurity()
+    let secret = Data(repeating: UInt8(ascii: "a"), count: 2100)
+    try SecurityCLISecretStore(run: fake.runner).set(secret, service: "Claude Code-credentials", account: "art")
+    let call = try #require(fake.calls.first)
+    #expect(fake.calls.count == 1)
+    #expect(call.stdin == nil)
+    let hex = secret.map { String(format: "%02x", $0) }.joined()
+    #expect(call.args == ["add-generic-password", "-U", "-s", "Claude Code-credentials", "-a", "art", "-X", hex])
+}
+
+@Test func longestInteractiveLineStaysOnStdin() throws {
+    let prefix = #"add-generic-password -U -s "s" -a "a" -X "#
+    let fits = (SecurityCLISecretStore.interactiveLineLimit - prefix.utf8.count - 1) / 2   // 1: "\n"
+    for (count, stdin) in [(fits, true), (fits + 1, false)] {
+        let fake = FakeSecurity()
+        try SecurityCLISecretStore(run: fake.runner).set(Data(repeating: 0x61, count: count), service: "s", account: "a")
+        #expect((fake.calls.first?.stdin != nil) == stdin, "count \(count)")
+    }
+}
+
 /// End to end against the real `/usr/bin/security` and the login keychain, on a throwaway item:
 /// a value written through `security -i` reads back byte-for-byte.
 @Test func roundTripsThroughTheRealSecurityTool() throws {
@@ -72,4 +96,18 @@ private final class FakeSecurity: @unchecked Sendable {
     #expect(store.get(service: service, account: "t") == Data([0x00, 0x01, 0xfe]))
     try store.delete(service: service, account: "t")
     #expect(store.get(service: service, account: "t") == nil)
+}
+
+/// The size of a real Claude Code item with MCP grants: before dk 986 this stored a truncated
+/// value and threw, which is what "Use" on a Claude account did.
+@Test func roundTripsAClaudeSizedItemThroughTheRealSecurityTool() throws {
+    let store = SecurityCLISecretStore()
+    let service = "dev.corevector.accounttray.test-long-\(ProcessInfo.processInfo.processIdentifier)"
+    defer { try? store.delete(service: service, account: "t") }
+    let value = Data(("{\"claudeAiOauth\":{\"accessToken\":\"" + String(repeating: "x", count: 7000) + "\"}}").utf8)
+    try store.set(value, service: service, account: "t")
+    #expect(store.get(service: service, account: "t") == value)
+    let shorter = Data(#"{"claudeAiOauth":{"accessToken":"y"}}"#.utf8)
+    try store.set(shorter, service: service, account: "t")   // -U update back onto the short path
+    #expect(store.get(service: service, account: "t") == shorter)
 }
