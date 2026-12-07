@@ -869,7 +869,7 @@ On a green push to `main`, CI cuts `v<VERSION>` through the Forgejo releases API
 is not published yet**; docs/CI-only commits therefore release nothing. `workflow_dispatch` on
 `main` re-runs the same job by hand. This is the stable channel: it is not a pre-release, so it is
 what `GET /releases/latest` resolves to.
-[`.forgejo/workflows/ci.yml`](../.forgejo/workflows/ci.yml)
+`.forgejo/workflows/ci.yml` (removed on the move to GitHub)
 
 ### snapshot release
 
@@ -883,7 +883,7 @@ from a release id, both of which are minted fresh each time. It is flagged `prer
 what keeps it out of `GET /releases/latest`. Moving the tag requires deleting the release *and then*
 the git tag: the releases API never deletes a tag, and creating a release over an existing tag
 silently leaves the ref where it was. (Unrelated to the [Codex rate-limit snapshot](#snapshot-codex).)
-[`.forgejo/workflows/snapshot.yml`](../.forgejo/workflows/snapshot.yml)
+`.forgejo/workflows/snapshot.yml` (removed on the move to GitHub)
 
 ### ad-hoc signed
 

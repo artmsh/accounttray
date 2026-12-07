@@ -1,7 +1,6 @@
 # AccountTray
 
-[![CI](https://github.com/artmsh/accounttray/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/artmsh/accounttray/actions?workflow=ci.yml)
-[![Releases](https://img.shields.io/badge/releases-Forgejo-blue)](https://github.com/artmsh/accounttray/releases)
+[![Releases](https://img.shields.io/badge/releases-GitHub-blue)](https://github.com/artmsh/accounttray/releases)
 [![Platform](https://img.shields.io/badge/macOS-13%2B-black?logo=apple)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6-orange?logo=swift)](https://swift.org)
 
@@ -125,7 +124,11 @@ pool, usage coordinator, active-account writer, quota-alert evaluator + coordina
 `CompactAccountRow`, `MenuView` (the popover), `AddAccountPanel` / `AddAccountFlow`,
 `SwitchOverlays`, `SettingsView`, `AppShell` (glance + window router), recreated from a
 [claude.ai/design](https://claude.ai/design) prototype ([`DESIGN.md`](DESIGN.md)). Every domain
-term, with the file it lives in, is in [`docs/GLOSSARY.md`](docs/GLOSSARY.md). CI
-(`.forgejo/workflows/ci.yml`) runs the unit suite on the self-hosted `mac` runner, a host runner
-using the machine's own Swift / Xcode (no `setup-xcode` step); `AccountTray.xcodeproj` is generated
+term, with the file it lives in, is in [`docs/GLOSSARY.md`](docs/GLOSSARY.md). There is
+no CI on GitHub yet: run `swift test` and `./packaging/test-accounttray-update.sh` locally, and
+upload release archives to GitHub Releases by hand. `AccountTray.xcodeproj` is generated
 from `project.yml` by [xcodegen](https://github.com/yonaskolb/XcodeGen) and not committed.
+
+## License
+
+Apache-2.0, see [LICENSE](LICENSE).
