@@ -22,34 +22,75 @@ Claude Code's item.
 
 ### Refreshed by switchyard (router-owned accounts)
 
-Once switchyard has imported an account's vault item
-(`switchyard secrets-import`, switchyard#186), the router is that grant's only rotator. Codex
-rotates its refresh token and rejects a spent one, and presenting a spent one again can revoke the
-whole grant, so AccountTray must stop refreshing it. Turn on **Settings → Accounts → Refreshed by
-switchyard** under each imported Codex and Antigravity account (off by default), or set it in
-`config.json`:
+Once [switchyard](https://fg.jo/art/switchyard) has imported an account's grant
+(`switchyard secrets-import`, switchyard#186), the router is that grant's only rotator. A Codex
+refresh token is single-use: whoever presents it first wins and every other copy dies, so a login
+held by both AccountTray (or a Codex CLI it switched to) and the router fails on whichever side
+rotates second. Turn on **Settings → Accounts → Refreshed by switchyard** under each imported Codex
+and Antigravity account (off by default), or set it in `config.json`:
 
 ```json
 {"provider": "codex", "email": "you@example.com", "refreshedBy": "switchyard"}
 ```
 
-For a marked account AccountTray:
+#### Codex: delegated logins through switchyard
 
-- **Codex** — reads `/wham/usage` with the access token it holds and never calls the refresh
-  exchange. Once that token is refused (it lives about ten days) the row reads *refreshed by
-  switchyard · usage unavailable here*, quietly, with no *Sign in again*. If the Codex CLI is signed
-  in as the same account, its `auth.json` is read for the fetch but not copied into the pool. The
-  account offers no **Use**: installing the pool copy would hand the CLI a refresh token the router
-  has already spent.
-- **Antigravity** — still refreshes the access token, because Google refresh tokens do not rotate
-  and refreshing beside the router is safe, but keeps the result in memory and never writes it,
-  or the `project`/`tier` it learns, back to the vault item.
+The router keeps the only real refresh token and hands out **delegations**: a surrogate refresh
+token (`sycdx_…`) that refreshes against the router, which answers its current access token and
+echoes the surrogate. Access tokens are reusable, so any number of holders can share one login. Tell
+AccountTray where the router is in `config.json`:
 
-Signing in again for a marked account keeps the mark, and the new grant lands in AccountTray's pool
-only; the router does not see it until it is imported again. Claude accounts have no mark, because
+```json
+{"switchyard": {"url": "https://switch.yard",
+                "delegationKeyFile": "~/.config/account-tray/switchyard-delegation-key"}}
+```
+
+The key file holds the router's bare `CODEX_DELEGATION_KEY` and should be mode 0600 (AccountTray
+logs a warning otherwise); `delegationKeyFile` defaults to the path above. With it, for a marked
+Codex account AccountTray:
+
+- **mints** a delegation when the pool copy is not one (a real pair, likely spent, or nothing): it
+  finds the router's account id by email (`GET /codex/accounts.json`, else the
+  `/provider-accounts?provider=codex` dashboard rows) and calls
+  `POST /codex/accounts/{id}/delegations` with the key and the label `accounttray@<host>`. The
+  answer, a Codex `auth.json` object holding the surrogate, replaces the pool copy. A real pair is
+  never written into a marked account's pool slot.
+- **refreshes** only at `POST <url>/codex/oauth/token`, with the body the Codex CLI sends
+  (`client_id`, `grant_type`, `refresh_reason` and the surrogate), never at `auth.openai.com`: when
+  the access token has under 900 s left, the margin inside which the router refreshes its own grant
+  (`proactive_expiry`), and once after `/wham/usage` refuses it
+  (`unauthorized_recovery`).
+- on `400 invalid_grant` (delegation revoked, account deleted or disabled, router grant dead), shows
+  the router's `error_description` on the row, quietly, with no *Sign in again*, and asks for a new
+  delegation. A refused mint is not retried within the hour.
+- offers **Use**, which installs the delegated pair into `~/.codex/auth.json`. Point the Codex CLI
+  at the router so its own refreshes go there too:
+  `CODEX_REFRESH_TOKEN_URL_OVERRIDE=https://switch.yard/codex/oauth/token` and
+  `CODEX_REVOKE_TOKEN_URL_OVERRIDE=https://switch.yard/codex/oauth/revoke`. Without them the CLI
+  would send the surrogate to OpenAI, which refuses it.
+- when switching away, adopts the departing `auth.json` into the account's pool slot only if it
+  holds the delegation (`sycdx_`). A real pair there is a separate login made in the CLI, and is
+  left alone.
+
+Without a `switchyard` block a marked Codex account is read-only: AccountTray reads `/wham/usage`
+with the access token it holds and never refreshes it, the row reads *refreshed by switchyard ·
+usage unavailable here* once that token is refused, and there is no **Use**.
+
+#### Antigravity
+
+Still refreshes the access token, because Google refresh tokens do not rotate and refreshing beside
+the router is safe, but keeps the result in memory and never writes it, or the `project`/`tier` it
+learns, back to the stored item. Not switchable.
+
+#### Notes
+
+Signing in again for a marked account keeps the mark. The new grant lands in AccountTray's pool, and
+the router does not see it until it is imported again. For a Codex account with `switchyard`
+configured, the next refresh replaces that real pair with a delegation of the router's login, so sign
+in again on the router, not here. Claude accounts have no mark, because
 switchyard does not import them; a `refreshedBy` hand-set on a Claude entry is ignored. On a Codex
-or Antigravity entry any `refreshedBy` value counts as router-owned. A build
-older than this one ignores the key and drops it on its next save, so check the mark after rolling
+or Antigravity entry any `refreshedBy` value counts as router-owned. A build older than this one
+ignores `refreshedBy` and `switchyard` and drops them on its next save, so check both after rolling
 back.
 
 ## Providers

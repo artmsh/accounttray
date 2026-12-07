@@ -79,12 +79,13 @@ public protocol APIKeyProvider: Provider {
 public enum ProviderRegistry {
     public static func all(poolStore: SecretStore, nativeStore: SecretStore,
                            http: HTTPClient = URLSessionHTTPClient(),
-                           locations: NativeLocations = .standard) -> [ProviderID: any Provider] {
+                           locations: NativeLocations = .standard,
+                           broker: SwitchyardBroker? = nil) -> [ProviderID: any Provider] {
         [.claude: ClaudeProvider(http: http, pool: KeychainPool(store: poolStore),
                                  nativeStore: nativeStore, locations: locations),
          .codex: CodexProvider(usageStore: CodexUsageStore(dbPath: locations.codexLogsPath),
                                http: http, authURL: locations.codexAuthURL,
-                               pool: KeychainPool(store: poolStore)),
+                               pool: KeychainPool(store: poolStore), broker: broker),
          .gemini: GeminiProvider(http: http, pool: KeychainPool(store: poolStore)),
          .deepseek: DeepSeekProvider(http: http),
          .anthropicAPI: AnthropicAPIProvider(http: http), .openaiAPI: OpenAIAPIProvider(http: http),

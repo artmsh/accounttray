@@ -16,15 +16,35 @@ public struct CodexProvider: Provider {
     /// Where a refreshed credential is written back. `nil` only in tests that never refresh.
     let pool: KeychainPool?
     let ledger = CodexRefreshLedger()
+    /// Refreshes a router-owned account's delegated credential through switchyard. `nil`, or
+    /// unconfigured, leaves router-owned accounts read-only.
+    let broker: SwitchyardBroker?
     public init(usageStore: CodexUsageStore = CodexUsageStore(),
                 http: HTTPClient = URLSessionHTTPClient(),
                 authURL: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/auth.json"),
-                pool: KeychainPool? = nil) {
+                pool: KeychainPool? = nil, broker: SwitchyardBroker? = nil) {
         self.usageStore = usageStore; self.http = http; self.authURL = authURL; self.pool = pool
+        self.broker = broker
+    }
+
+    /// The broker, when this account's login is the router's and AccountTray can reach it.
+    private func delegating(_ account: Account) -> SwitchyardBroker? {
+        guard account.provider == .codex, account.isRouterOwned, let broker, broker.isConfigured else { return nil }
+        return broker
     }
 
     public func fetchUsage(_ cred: Credential, account: Account) async throws -> UsageReport {
-        guard case var .codex(c) = cred else { return UsageReport() }
+        guard case let .codex(stored) = cred else { return UsageReport() }
+        let (c, live) = try await delegating(account) != nil
+            ? delegatedReading(stored, account: account)
+            : ownReading(stored, account: account)
+        return await report(c, live: live)
+    }
+
+    /// The live `/wham/usage` reading of a credential AccountTray refreshes itself (or, for a
+    /// router-owned account without switchyard configured, never refreshes).
+    private func ownReading(_ stored: CodexCred, account: Account) async throws -> (CodexCred, CodexRateLimitParser.Snapshot?) {
+        var c = stored
         // The live status endpoint the CLI's own TUI reads comes first: it is this credential's own
         // reading (the SQLite log is whichever account the CLI last ran as, and current CLI versions
         // stopped logging `rate_limits` at all), and it is the only source of banked resets. A GET,
@@ -40,6 +60,65 @@ public struct CodexProvider: Provider {
             // log below is this account's own reading meanwhile.
             if (status == 401 || status == 403) && !fromCLI { throw ProviderError.unauthorized(status) }
         }
+        return (c, live)
+    }
+
+    /// A router-owned account through switchyard. The pool copy should hold a delegation (a
+    /// `sycdx_` surrogate); a real pair there, or none, is replaced by a freshly minted one. A
+    /// refused token is refreshed once at the router (`unauthorized_recovery`), and a delegation the
+    /// router no longer honours is re-minted, at most once an hour. Never calls `auth.openai.com`.
+    private func delegatedReading(_ stored: CodexCred, account: Account) async throws -> (CodexCred, CodexRateLimitParser.Snapshot?) {
+        guard let broker = delegating(account) else { return try await ownReading(stored, account: account) }
+        var c = stored
+        if !SwitchyardBroker.isDelegated(c) {
+            do {
+                c = try await broker.mint(for: account, replacing: stored)
+                save(c, account)
+            } catch {
+                // Still a real pair: read with its access token, refresh nothing. If that token is
+                // refused too, the mint's reason is the one worth showing.
+                do { return try await ownReading(stored, account: account) }
+                catch is RouterOwnedTokenRefused { throw Self.quiet(error) }
+            }
+        }
+        if broker.expiresSoon(c), let fresh = try? await broker.refresh(c, account: account, reason: .proactiveExpiry) {
+            c = fresh
+            save(c, account)
+        }
+        var (live, status) = (try? await fetchLiveSnapshot(accessToken: c.accessToken, accountId: c.accountId)) ?? (nil, 0)
+        guard status == 401 || status == 403 else { return (c, live) }
+        do {
+            c = try await broker.refresh(c, account: account, reason: .unauthorizedRecovery)
+        } catch let refused as RouterDelegationRefused {
+            // The surrogate is unknown, revoked or its grant dead: try a new delegation.
+            do { c = try await broker.mint(for: account, replacing: c) }
+            catch is SwitchyardBroker.Throttled { throw refused }
+        }
+        save(c, account)
+        (live, status) = (try? await fetchLiveSnapshot(accessToken: c.accessToken, accountId: c.accountId)) ?? (nil, 0)
+        if status == 401 || status == 403 {
+            throw RouterOwnedTokenRefused(owner: account.refreshedBy ?? Account.switchyard, status: status)
+        }
+        return (c, live)
+    }
+
+    /// A throttled mint reads as the refusal that started it.
+    static func quiet(_ error: Error) -> Error {
+        if let t = error as? SwitchyardBroker.Throttled { return RouterDelegationRefused(reason: t.reason) }
+        return error
+    }
+
+    /// A router-owned Codex account with no pool copy at all: mint its first delegation.
+    public func mintMissingCredential(for account: Account) async throws -> Credential? {
+        guard let broker = delegating(account) else { return nil }
+        do {
+            let c = try await broker.mint(for: account)
+            save(c, account)
+            return .codex(c)
+        } catch { throw Self.quiet(error) }
+    }
+
+    private func report(_ c: CodexCred, live: CodexRateLimitParser.Snapshot?) async -> UsageReport {
         let plan = (JWT.openAIAuth(c.idToken)?["chatgpt_plan_type"] as? String)?.capitalized
         let rates = live.flatMap { $0.windows.isEmpty ? nil : $0 }
             ?? (try? usageStore.latestSnapshot()) ?? .init()
@@ -70,11 +149,12 @@ public struct CodexProvider: Provider {
     /// holds (`refresh_token_reused`). So that account adopts `auth.json`. Any other account's
     /// pool copy is the only one there is, and is refreshed here, once per refresh token.
     ///
-    /// A router-owned account (`Account.refreshedBy`, switchyard#186) is never refreshed and never
-    /// written: the router rotated the pair after importing it, so the pool's refresh token is
-    /// spent, and presenting it again is the reuse that can revoke the router's grant. Its
-    /// `auth.json` may still be read when the CLI is signed in as it — the CLI's own login — but
-    /// is not copied into the pool. Otherwise the refusal is final for this fetch:
+    /// A router-owned account (`Account.refreshedBy`, switchyard#186) reaches this path only while
+    /// switchyard is not configured, or before its first delegation is minted. Its real pair is
+    /// never refreshed or written: the router rotated it after importing it, so the pool's refresh
+    /// token is spent, and presenting it again is the reuse that can revoke the router's grant. Its
+    /// `auth.json` may still be read when the CLI is signed in as it, but only a delegated copy
+    /// (`sycdx_`) is adopted into the pool. Otherwise the refusal is final for this fetch:
     /// `RouterOwnedTokenRefused`, which the row shows as a quiet "refreshed by switchyard".
     ///
     /// - Returns: the credential, and whether it is the CLI's own copy.
@@ -82,7 +162,8 @@ public struct CodexProvider: Provider {
                          refusedWith status: Int) async throws -> (CodexCred, fromCLI: Bool) {
         if let data = try? Data(contentsOf: authURL), let live = try? CodexAuthFile.parse(data),
            live.accountId == c.accountId {
-            if live != c && !account.isRouterOwned { save(live, account) }
+            // `save` keeps a real pair out of a router-owned slot; a delegated one is adopted.
+            if live != c { save(live, account) }
             return (live, true)
         }
         if account.isRouterOwned, let owner = account.refreshedBy {
@@ -103,8 +184,9 @@ public struct CodexProvider: Provider {
     }
 
     private func save(_ c: CodexCred, _ account: Account) {
-        // Belt and braces for `recover`: the router's vault item is not ours to rewrite.
-        guard !account.isRouterOwned else { return }
+        // A router-owned slot holds a delegation or nothing new: a real pair written there would be a
+        // second copy of the router's single-use refresh token.
+        guard !account.isRouterOwned || SwitchyardBroker.isDelegated(c) else { return }
         do { try pool?.save(.codex(c), for: account) }
         catch {
             NSLog("codex: could not store the refreshed credential for %@: %@",
@@ -128,7 +210,7 @@ public struct CodexProvider: Provider {
 
 /// A transient refresh failure (network, 5xx, rate limit), which the ledger forgets so the next
 /// fetch retries.
-struct HTTPStatusError: Error { let status: Int }
+struct HTTPStatusError: Error, Equatable { let status: Int }
 
 /// Codex refresh exchanges, one per refresh token, for the life of the process. Codex rotates the
 /// refresh token and rejects a spent one, so a timer fetch and a manual refresh racing on the same

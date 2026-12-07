@@ -345,6 +345,15 @@ struct RowVM {
     static func routerOwnedText(_ owner: String) -> String {
         "refreshed by \(owner) · usage unavailable here"
     }
+    /// A `.routerOwned` row whose router said why it refused the delegation, in its own words.
+    static func routerRefusedText(_ owner: String, reason: String) -> String {
+        "\(owner): \(reason)"
+    }
+    static func routerRefusedHelp(_ owner: String, reason: String) -> String {
+        "Refreshed by \(owner), which refused AccountTray's delegation: \(reason). AccountTray asks "
+            + "for a new delegation at most once an hour. Signing in here would not help: the router "
+            + "holds this login."
+    }
     /// The longer form, for the tooltip and accessibility label.
     static func routerOwnedHelp(_ owner: String) -> String {
         "Refreshed by \(owner). AccountTray does not refresh this login, and the access token it "
@@ -371,6 +380,8 @@ struct RowVM {
     struct StaticLimitVM: Identifiable { let id = UUID(); let model: String; let text: String }
 
     let kind: Kind
+    /// The router's reason, on a `.routerOwned` row whose delegation it refused.
+    let routerReason: String?
     let plan: String?
     // windowed (Claude / Codex)
     let windows: [WindowVM]
@@ -432,21 +443,22 @@ struct RowVM {
     init(account: Account, result: Result<UsageReport, Error>?, now: Date = Date()) {
         switch result {
         case .none:
-            kind = .loading; plan = nil
+            kind = .loading; plan = nil; routerReason = nil
             windows = []; primaryReset = nil; primaryResetHelp = nil
             buckets = []; staticLimits = []; extra = nil; extraLimit = nil
             extraSpending = false; extraLabel = "Extra"; extraIsOverage = true; notes = []
             credits = nil; renews = nil; resetCreditCount = nil; resetCreditText = nil
         case .failure(let error):
-            if error is RouterOwnedTokenRefused { kind = .routerOwned }
+            if error is RouterOwnedTokenRefused || error is RouterDelegationRefused { kind = .routerOwned }
             else { kind = FetchFailure.needsLogin(error) ? .needsLogin : .failed }
+            routerReason = (error as? RouterDelegationRefused)?.reason
             plan = nil
             windows = []; primaryReset = nil; primaryResetHelp = nil
             buckets = []; staticLimits = []; extra = nil; extraLimit = nil
             extraSpending = false; extraLabel = "Extra"; extraIsOverage = true; notes = []
             credits = nil; renews = nil; resetCreditCount = nil; resetCreditText = nil
         case .success(let r):
-            plan = r.plan
+            plan = r.plan; routerReason = nil
             if let rc = r.resetCredits, rc.count > 0 {
                 resetCreditCount = rc.count
                 resetCreditText = "\(rc.count)" + (rc.nextExpiry.map { " · next expires \(Tray.monthDay($0))" } ?? "")

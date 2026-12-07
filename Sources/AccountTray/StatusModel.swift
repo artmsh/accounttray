@@ -49,6 +49,8 @@ final class StatusModel: ObservableObject {
     private let pool: KeychainPool
     private let configURL: URL
     private let switcher: AccountSwitcher
+    /// Brokers router-owned Codex logins through switchyard; configured from `config.switchyard`.
+    let broker: SwitchyardBroker
     private let alertCoordinator: AlertCoordinator
     private var timer: Timer?
 
@@ -73,13 +75,17 @@ final class StatusModel: ObservableObject {
          nativeStore: SecretStore = AppEnv.nativeStore,
          locations: NativeLocations = AppEnv.nativeLocations,
          http: HTTPClient = AppEnv.http,
-         alertStateURL: URL? = AppEnv.alertStateURL) {
+         alertStateURL: URL? = AppEnv.alertStateURL,
+         broker: SwitchyardBroker? = nil) {
         let pool = KeychainPool(store: secretStore)
         self.pool = pool
         self.configURL = configURL
+        let broker = broker ?? SwitchyardBroker(http: http)
+        self.broker = broker
         self.providers = providers ?? ProviderRegistry.all(poolStore: secretStore, nativeStore: nativeStore,
-                                                           http: http, locations: locations)
-        self.switcher = AccountSwitcher(pool: pool, nativeStore: nativeStore, locations: locations, http: http)
+                                                           http: http, locations: locations, broker: broker)
+        self.switcher = AccountSwitcher(pool: pool, nativeStore: nativeStore, locations: locations, http: http,
+                                        broker: broker)
         self.detector = ActiveDetector(pool: pool, nativeStore: nativeStore, http: http, locations: locations)
         self.alertCoordinator = AlertCoordinator(store: AlertStateStore(url: alertStateURL),
                                                  delivery: SystemNotificationDelivery.shared)
@@ -96,6 +102,7 @@ final class StatusModel: ObservableObject {
         do {
             config = try AppConfig.load(from: configURL)
             configLoadError = nil
+            broker.configure(config.switchyard)
         } catch {
             configLoadError = String(describing: error)
             timer?.invalidate()
@@ -186,7 +193,8 @@ final class StatusModel: ObservableObject {
         let owner = on ? Account.switchyard : nil
         guard config.accounts[i].refreshedBy != owner else { return }
         config.accounts[i].refreshedBy = owner
-        // A switch staged before the mark went on holds the unmarked copy; drop it.
+        // A switch staged before the mark went on holds the unmarked copy; drop it. (`switchTo`
+        // re-reads the configured entry anyway, and installs only a delegation.)
         if on, confirmTarget?.poolKey == a.poolKey { confirmTarget = nil }
         persist()
         Task { await refresh() }
@@ -248,9 +256,12 @@ final class StatusModel: ObservableObject {
 
     func isActive(_ a: Account) -> Bool { activeByProvider[a.provider] == a.email }
 
-    /// A router-owned account is never installed into its CLI: see `AccountSwitcher.SwitchError.routerOwned`.
+    /// A router-owned account is installed into its CLI only as a switchyard delegation, so only a
+    /// Codex one, and only with `switchyard` configured: see `AccountSwitcher.SwitchError.routerOwned`.
     func canSwitch(_ a: Account) -> Bool {
-        ProviderCapability.of(a.provider).supportsSwitch && !a.isRouterOwned
+        guard ProviderCapability.of(a.provider).supportsSwitch else { return false }
+        guard a.isRouterOwned else { return true }
+        return a.provider == .codex && config.switchyard?.baseURL != nil
     }
 
     /// - Returns: whether the account was actually made active. Callers toast on the result;

@@ -27,6 +27,8 @@ public struct AppConfig: Sendable {
     }
     public var accounts: [Account]
     public var alertsEnabled: Bool
+    /// Where switchyard is, for router-owned Codex accounts (`SwitchyardBroker`). Omitted when nil.
+    public var switchyard: SwitchyardSettings?
 
     /// Account entries this build cannot interpret, carried verbatim from the file it was loaded
     /// from and written back out unchanged. Snapshots roll forward *and* back: a build that has not
@@ -38,16 +40,18 @@ public struct AppConfig: Sendable {
     var unreadableAccounts: [JSONValue] = []
 
     public init(refreshIntervalSec: Int = defaultRefreshIntervalSec,
-                accounts: [Account] = [], alertsEnabled: Bool = true) {
+                accounts: [Account] = [], alertsEnabled: Bool = true,
+                switchyard: SwitchyardSettings? = nil) {
         self._refreshIntervalSec = Self.clampedInterval(refreshIntervalSec)
         self.accounts = accounts
         self.alertsEnabled = alertsEnabled
+        self.switchyard = switchyard
     }
 }
 
 extension AppConfig: Codable {
     private enum CodingKeys: String, CodingKey {
-        case refreshIntervalSec, accounts, alertsEnabled
+        case refreshIntervalSec, accounts, alertsEnabled, switchyard
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -66,6 +70,7 @@ extension AppConfig: Codable {
         accounts = known
         unreadableAccounts = unreadable
         alertsEnabled = try c.decodeIfPresent(Bool.self, forKey: .alertsEnabled) ?? true
+        switchyard = try c.decodeIfPresent(SwitchyardSettings.self, forKey: .switchyard)
     }
 
     // Explicit: the backing store is `_refreshIntervalSec`, which has no matching coding key.
@@ -80,6 +85,7 @@ extension AppConfig: Codable {
             try c.encode(arr, forKey: .accounts)
         }
         try c.encode(alertsEnabled, forKey: .alertsEnabled)
+        try c.encodeIfPresent(switchyard, forKey: .switchyard)
     }
 
     public static var defaultURL: URL {

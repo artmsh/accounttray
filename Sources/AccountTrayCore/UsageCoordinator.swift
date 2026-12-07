@@ -13,8 +13,21 @@ public struct UsageCoordinator: Sendable {
         await withTaskGroup(of: (Account, Result<UsageReport, Error>).self) { group in
             for acc in accounts {
                 group.addTask {
-                    guard let provider = providers[acc.provider], let cred = credentialFor(acc) else {
+                    guard let provider = providers[acc.provider] else {
                         return (acc, .failure(CoordinatorError.noCredential))
+                    }
+                    guard let cred = credentialFor(acc) else {
+                        // A router-owned Codex account has nothing to sign in to here: its first
+                        // delegation is minted at switchyard instead.
+                        guard let codex = provider as? CodexProvider else {
+                            return (acc, .failure(CoordinatorError.noCredential))
+                        }
+                        do {
+                            guard let minted = try await codex.mintMissingCredential(for: acc) else {
+                                return (acc, .failure(CoordinatorError.noCredential))
+                            }
+                            return (acc, .success(try await provider.fetchUsage(minted, account: acc)))
+                        } catch { return (acc, .failure(error)) }
                     }
                     do { return (acc, .success(try await provider.fetchUsage(cred, account: acc))) }
                     catch { return (acc, .failure(error)) }
@@ -48,8 +61,9 @@ public enum FetchFailure {
         case is CodexProvider.ProviderError:
             // Both cases are thrown only after `auth.json` and a refresh have been tried.
             return true
-        case is RouterOwnedTokenRefused:
-            // The router's login is live; a sign-in here would mint a grant the router never sees.
+        case is RouterOwnedTokenRefused, is RouterDelegationRefused:
+            // The router's login is live (or the router says why not); a sign-in here would mint a
+            // grant the router never sees.
             return false
         case APIKeyError.invalidKey:
             return true

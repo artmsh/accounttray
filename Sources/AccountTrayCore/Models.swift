@@ -33,9 +33,10 @@ public struct Account: Codable, Sendable, Hashable {
     /// Who rotates this account's OAuth grant when it is not AccountTray: `"switchyard"` once the
     /// router has imported the vault item (`switchyard secrets-import`, switchyard#186). Codex
     /// rotates refresh tokens and treats a spent one presented again as reuse, which can revoke the
-    /// whole grant, so an account with an owner here is read-only to AccountTray: no refresh
-    /// exchange, no write back to the pool, no "Use". Any non-nil value counts — an owner this
-    /// build does not know is still not AccountTray. Optional and omitted when nil, so existing
+    /// whole grant, so AccountTray never spends an owned account's refresh token and never writes a
+    /// real pair into its pool slot. A Codex account holds a switchyard delegation instead when
+    /// `AppConfig.switchyard` is set (`SwitchyardBroker`), and only then offers "Use". Any
+    /// non-nil value counts — an owner this build does not know is still not AccountTray. Optional and omitted when nil, so existing
     /// `config.json` entries decode unchanged.
     public var refreshedBy: String?
     public init(provider: ProviderID, email: String, label: String? = nil,
@@ -50,7 +51,8 @@ public struct Account: Codable, Sendable, Hashable {
     public static let switchyard = "switchyard"
     /// Providers whose grants switchyard imports, and so the only ones the marker is offered on.
     public static let routerOwnableProviders: Set<ProviderID> = [.codex, .gemini]
-    /// Another process is this grant's only rotator; AccountTray must not refresh or rewrite it.
+    /// Another process is this grant's only rotator; AccountTray must not spend or rewrite its
+    /// refresh token.
     /// All or nothing: a `refreshedBy` hand-set on a provider switchyard does not import (Claude)
     /// is ignored everywhere, rather than blocking "Use" while the refresh carries on.
     public var isRouterOwned: Bool { refreshedBy != nil && Self.routerOwnableProviders.contains(provider) }

@@ -93,9 +93,11 @@ switching semantics, the optional Antigravity `gcpProject` panel and usage prici
 
 A Codex or Antigravity login that switchyard has imported is the
 router's to refresh: turn on **Refreshed by switchyard** under the account in Settings (or set
-`"refreshedBy": "switchyard"` on its `config.json` entry). AccountTray then never refreshes or
-rewrites that grant, and does not offer **Use** for it (switchyard#186;
-[`docs/CONFIG.md`](docs/CONFIG.md#refreshed-by-switchyard-router-owned-accounts)).
+`"refreshedBy": "switchyard"` on its `config.json` entry). AccountTray then never spends that
+grant's refresh token. With a `switchyard` block in `config.json` (router URL and delegation key
+file), a marked Codex account holds a router-minted delegation that refreshes at the router, so
+**Use** and switch.yard work on the same login at once; without it the account is read-only and has
+no **Use** ([`docs/CONFIG.md`](docs/CONFIG.md#refreshed-by-switchyard-router-owned-accounts)).
 
 ## Development
 

@@ -248,8 +248,9 @@ struct SettingsView: View {
     }
 
     /// The router-owned marker (switchyard#186). Offered only on providers whose grants
-    /// switchyard imports; off by default. On, AccountTray stops refreshing and rewriting the
-    /// account's stored grant and stops offering "Use".
+    /// switchyard imports; off by default. On, the router is the grant's only rotator: a Codex
+    /// account holds a switchyard delegation (when `switchyard` is configured) and keeps "Use";
+    /// Antigravity refreshes in memory only.
     private func refreshedByToggle(_ a: Account, _ t: Tokens) -> some View {
         Toggle(isOn: Binding(
             get: { a.isRouterOwned },
@@ -261,7 +262,9 @@ struct SettingsView: View {
         .toggleStyle(.switch)
         .controlSize(.mini)
         .disabled(!model.canEditConfig)
-        .help("Switchyard imported this login and is now its only refresher. AccountTray reads usage with the token it holds, never refreshes or rewrites it, and does not offer Use.")
+        .help(a.provider == .codex
+              ? "Switchyard holds this login and is its only refresher. AccountTray and Use hold a switchyard delegation and refresh through the router, never at OpenAI."
+              : "Switchyard imported this login. AccountTray refreshes its access token in memory only and never rewrites the stored grant.")
         .accessibilityIdentifier("refreshedBySwitchyard-\(a.poolKey)")
         .padding(.leading, 14 + 22 + 9).padding(.trailing, 14).padding(.bottom, 8).padding(.top, -4)
     }

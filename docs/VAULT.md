@@ -146,7 +146,9 @@ refreshes its copy there; it no longer reads or writes the vault item. From then
 Codex grant's only rotator, and an AccountTray that refreshed its copy would spend the shared refresh
 token. Mark each imported account **Refreshed by switchyard** in Settings (`refreshedBy` in
 `config.json`, see [`CONFIG.md`](CONFIG.md#refreshed-by-switchyard-router-owned-accounts)): AccountTray
-then writes nothing to that item after sign-in, neither refreshed tokens nor `project`/`tier`.
+then never writes a real token pair to that item after sign-in, nor `project`/`tier`. The one write
+it makes, for a Codex account with `switchyard` configured, is the router-minted delegation (a
+`sycdx_` surrogate in place of the refresh token), which the router never reads back.
 
 ## Tests
 

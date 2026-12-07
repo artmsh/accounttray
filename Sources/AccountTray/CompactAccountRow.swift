@@ -261,18 +261,22 @@ struct CompactAccountRow: View {
                 // Same quiet register as `.unavailable`: `text2`, no amber, no action — the login
                 // is fine, it just belongs to the router (switchyard#186).
                 let owner = account.refreshedBy ?? Account.switchyard
+                let text = vm.routerReason.map { RowVM.routerRefusedText(owner, reason: $0) }
+                    ?? RowVM.routerOwnedText(owner)
+                let help = vm.routerReason.map { RowVM.routerRefusedHelp(owner, reason: $0) }
+                    ?? RowVM.routerOwnedHelp(owner)
                 HStack(spacing: 4) {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.system(size: 10))
-                    Text(RowVM.routerOwnedText(owner))
+                    Text(text)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundStyle(t.text2)
-                .help(RowVM.routerOwnedHelp(owner))
+                .help(help)
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel(RowVM.routerOwnedHelp(owner))
+                .accessibilityLabel(help)
                 Spacer(minLength: 0)
 
             case .needsLogin:

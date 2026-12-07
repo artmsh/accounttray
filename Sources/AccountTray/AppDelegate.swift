@@ -152,8 +152,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                             icon: "xmark", color: .red)
             } else if model.isActive(target) {
                 model.flash("\(target.email) is already active")
-            } else if target.isRouterOwned {
-                model.flash("\(target.email) is refreshed by switchyard and cannot be switched to",
+            } else if target.isRouterOwned && !model.canSwitch(target) {
+                model.flash("\(target.email) is refreshed by switchyard, which is not configured here",
                             icon: "xmark", color: .red)
             } else if !model.canSwitch(target) {
                 model.flash("\(ProviderInfo.of(provider).name) accounts cannot be switched",

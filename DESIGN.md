@@ -751,12 +751,15 @@ because nothing the user can do will fix it sooner.
 
 A [router-owned](docs/CONFIG.md#refreshed-by-switchyard-router-owned-accounts) account whose stored
 token was refused (`RowVM.Kind.routerOwned`) reads "refreshed by switchyard · usage unavailable here"
-with an `arrow.triangle.2.circlepath` glyph, in `Tokens.text2` like the unavailable line. It has no
+with an `arrow.triangle.2.circlepath` glyph, in `Tokens.text2` like the unavailable line. When
+switchyard refused the account's delegation, the same line carries the router's own reason,
+"switchyard: delegation revoked", and the tooltip says AccountTray asks again at most once an hour. It has no
 action and no amber: the login is live in the router, a sign-in here would mint a grant the router
 never sees, and the next refresh will not change it. The tooltip and accessibility label carry the
 full sentence. The mark itself is a mini switch, "Refreshed by switchyard", under each Codex and
-Antigravity account in Settings, indented to the account's text column. A marked account shows no
-**Use**.
+Antigravity account in Settings, indented to the account's text column. A marked Codex account
+keeps **Use** when `switchyard` is configured (it installs the switchyard delegation); without it,
+and on Antigravity, a marked account shows no **Use**.
 
 ### Add-account email suggestions
 

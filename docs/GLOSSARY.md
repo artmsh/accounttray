@@ -31,12 +31,27 @@ secret; it is the *reference* under which a [credential](#credential) is stored 
 ### router-owned account (refreshed by switchyard)
 
 An account with `Account.refreshedBy` set (`"switchyard"`; `isRouterOwned`), because the router
-imported its grant and is now its only rotator (switchyard#186). AccountTray never runs a refresh
-exchange for it, never writes it back to the [app pool](#app-pool-also-credential-pool), and does not
-[switch](#switching) to it. A refused Codex token throws `RouterOwnedTokenRefused`, which the row shows
-as `.routerOwned`, not `.needsLogin`. Antigravity refreshes in memory only (`GeminiTokenMemo`).
+imported its grant and is now the only holder of its real refresh token (switchyard#186). AccountTray
+never runs an OpenAI or Google refresh exchange that could spend it, and never writes a real pair into
+its [app pool](#app-pool-also-credential-pool) slot. A Codex account holds a
+[delegation](#delegation-codex) when `switchyard` is configured, refreshes it at the router, and can
+be [switched](#switching) to; without that configuration it is read-only and not switchable. A refused
+token throws `RouterOwnedTokenRefused`, a router refusal `RouterDelegationRefused`; the row shows
+both as `.routerOwned`, not `.needsLogin`. Antigravity refreshes in memory only (`GeminiTokenMemo`).
 Offered on Codex and Antigravity (`Account.routerOwnableProviders`).
 [`Sources/AccountTrayCore/Models.swift`](../Sources/AccountTrayCore/Models.swift)
+
+### delegation (Codex)
+
+A router-minted login for a router-owned Codex account: the Codex `auth.json` object switchyard
+answers on `POST /codex/accounts/{id}/delegations`, whose refresh token is a surrogate
+(`sycdx_` + 43 characters) rather than OpenAI's. Refreshing it at `POST /codex/oauth/token` returns
+the router's current access token and the same surrogate, so AccountTray and any number of Codex CLIs
+share one login without spending the router's single-use refresh token. `SwitchyardBroker` mints and
+refreshes; `SwitchyardBroker.isDelegated` is the test every write to a router-owned slot passes. A
+refused mint is retried at most once an hour (`remintInterval`). Configured by `AppConfig.switchyard`
+(`url`, `delegationKeyFile`).
+[`Sources/AccountTrayCore/SwitchyardBroker.swift`](../Sources/AccountTrayCore/SwitchyardBroker.swift)
 
 ### pool key
 
@@ -408,7 +423,8 @@ including its `kind`: `loading`, `failed`, `needsLogin`, `routerOwned`, `windowe
 `balance`, `spend`, `unavailable`. A `.routerOwned` row reads "refreshed by switchyard · usage
 unavailable here" in the quiet `text2` register, with no action: the token AccountTray holds for a
 [router-owned account](#router-owned-account-refreshed-by-switchyard) was refused, and refreshing it
-is the router's job. A `.failed` row reads "unavailable — retrying" and waits for the next refresh. A
+is the router's job. When the router itself refused the [delegation](#delegation-codex), the row
+reads "switchyard: <the router's reason>" instead (`RowVM.routerReason`). A `.failed` row reads "unavailable — retrying" and waits for the next refresh. A
 `.needsLogin` row reads "signed out" and offers "Sign in again", because only a new grant fixes it
 (`FetchFailure.needsLogin`). `.unavailable` is the opposite of both — a working account
 whose row prints a [usage-unavailable](#usage-unavailable) sentence — and the two must never be
@@ -447,6 +463,11 @@ token's email when several pooled accounts share the id); Claude Code's item by 
 token, else by `/api/oauth/profile` on its own access token. A copy that cannot be attributed is
 not adopted anywhere, and an adoption the pool store refuses fails the switch before anything
 native is overwritten.
+
+A [router-owned](#router-owned-account-refreshed-by-switchyard) Codex account is switched to only
+with its [delegation](#delegation-codex): one is minted first if the pool holds a real pair or
+nothing, and a real pair is never installed. Its departing `auth.json` is adopted only when it holds
+the delegation (`sycdx_`).
 [`Sources/AccountTrayCore/AccountSwitcher.swift`](../Sources/AccountTrayCore/AccountSwitcher.swift),
 [`ActiveAccountWriter.swift`](../Sources/AccountTrayCore/ActiveAccountWriter.swift),
 [`StatusModel.requestSwitch` / `confirmSwitch`](../Sources/AccountTray/StatusModel.swift)

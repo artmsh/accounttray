@@ -14,9 +14,10 @@ public struct AccountSwitcher: Sendable {
     public enum SwitchError: Error, Equatable {
         case noCredential
         case notSwitchable(ProviderID)
-        /// The pool copy of a router-owned grant holds a refresh token the router has already
-        /// spent; installing it would have the CLI present it again — reuse, which can revoke the
-        /// router's login (switchyard#186).
+        /// A router-owned account with no delegation to install: switchyard is not configured, or
+        /// is not Codex. The pool copy of a router-owned grant may hold a refresh token the router
+        /// has already spent; installing it would have the CLI present it again — reuse, which can
+        /// revoke the router's login (switchyard#186). Only a delegated copy (`sycdx_`) is installed.
         case routerOwned
     }
 
@@ -25,9 +26,13 @@ public struct AccountSwitcher: Sendable {
     let nativeStore: SecretStore
     let locations: NativeLocations
     let http: HTTPClient
+    /// Mints the delegation a router-owned Codex account is installed with.
+    let broker: SwitchyardBroker?
 
-    public init(pool: KeychainPool, nativeStore: SecretStore, locations: NativeLocations, http: HTTPClient) {
+    public init(pool: KeychainPool, nativeStore: SecretStore, locations: NativeLocations, http: HTTPClient,
+                broker: SwitchyardBroker? = nil) {
         self.pool = pool; self.nativeStore = nativeStore; self.locations = locations; self.http = http
+        self.broker = broker
         self.writer = ActiveAccountWriter(secretStore: nativeStore, locations: locations)
     }
 
@@ -35,11 +40,23 @@ public struct AccountSwitcher: Sendable {
     /// - Throws: `SwitchError`, or the store error when an adoption could not be saved — in which
     ///   case nothing native has been overwritten.
     public func activate(_ target: Account, candidates: [Account]) async throws {
-        guard !target.isRouterOwned else { throw SwitchError.routerOwned }
+        if target.isRouterOwned {
+            guard target.provider == .codex, broker?.isConfigured == true else { throw SwitchError.routerOwned }
+        }
         switch target.provider {
         case .codex:
             try adoptDepartingCodex(candidates: candidates)
-            guard case .codex(let c)? = pool.load(for: target) else { throw SwitchError.noCredential }
+            var cred: CodexCred?
+            if case .codex(let c)? = pool.load(for: target) { cred = c }
+            if target.isRouterOwned, let broker, cred.map(SwitchyardBroker.isDelegated) != true {
+                // No delegation yet (a real pair, maybe spent, or nothing): mint one, and keep it in
+                // the pool before it goes anywhere else.
+                do { cred = try await broker.mint(for: target, replacing: cred) }
+                catch { throw CodexProvider.quiet(error) }
+                try pool.save(.codex(cred!), for: target)
+            }
+            guard let c = cred else { throw SwitchError.noCredential }
+            guard !target.isRouterOwned || SwitchyardBroker.isDelegated(c) else { throw SwitchError.routerOwned }
             try writer.activateCodex(c)
         case .claude:
             try await adoptDepartingClaude(candidates: candidates)
@@ -69,8 +86,10 @@ public struct AccountSwitcher: Sendable {
             }
             return
         }
-        // A router-owned slot is the router's import source, not a copy for AccountTray to update.
-        guard !owner.isRouterOwned, pool.load(for: owner) != .codex(live) else { return }
+        // A router-owned slot takes only a delegation (`sycdx_`). A real pair in `auth.json` for that
+        // account is a separate login the user made, and a second copy of a single-use token.
+        guard !owner.isRouterOwned || SwitchyardBroker.isDelegated(live),
+              pool.load(for: owner) != .codex(live) else { return }
         try pool.save(.codex(live), for: owner)
     }
 
