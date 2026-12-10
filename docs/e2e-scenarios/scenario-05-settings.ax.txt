@@ -2,5 +2,7 @@ settingsDoneButton  (Done)
 accountRow-codex-starter@example.test
 accountRow-codex-backup@example.test
 accountRow-deepseek-e2e-deepseek = e2e-deepseek
-refreshIntervalField = 300
+refreshIntervalField = 600
+applyIntervalButton  (Apply)
 credential store = In-memory (UI testing)
+second-path config.json refreshIntervalSec = 600

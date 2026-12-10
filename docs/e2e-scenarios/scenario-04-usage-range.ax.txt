@@ -1,4 +1,6 @@
 AccountTray Usage
 statsRangePicker: Today | 7 days | 30 days | All
 selected segment after press: 7 days
+selected segment after second-path rescan: 30 days
 statsRescanButton: Rescan
+30-day fixture summary: 1 session, 1.5k tokens
