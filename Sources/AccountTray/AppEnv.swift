@@ -1,5 +1,6 @@
 import Foundation
 import AccountTrayCore
+import Darwin
 
 /// Test seam: when launched with `--uitesting`, the app uses an in-memory credential store
 /// and a throwaway config file so XCUITest never touches the real Keychain, the real
@@ -21,8 +22,15 @@ enum AppEnv {
 
     /// Per-process scratch root for unit-test defaults, so parallel test processes never share a
     /// config file or a switch record.
-    private static let unitTestRoot = FileManager.default.temporaryDirectory
-        .appendingPathComponent("accounttray-unittest-\(ProcessInfo.processInfo.processIdentifier)")
+    private static let unitTestDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("accounttray-unittest-\(UUID().uuidString)", isDirectory: true)
+
+    private static let unitTestRoot: URL = {
+        // A Swift static outlives the test suites. Clean up once the process exits, after
+        // every suite that uses the shared defaults has finished.
+        atexit { try? FileManager.default.removeItem(at: AppEnv.unitTestDirectory) }
+        return unitTestDirectory
+    }()
 
     /// One shared in-memory store so pool/writer/detector all see the same data under test.
     static let memoryStore = InMemorySecretStore()

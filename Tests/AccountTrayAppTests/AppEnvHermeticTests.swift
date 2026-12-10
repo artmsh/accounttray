@@ -40,4 +40,12 @@ final class AppEnvHermeticTests: XCTestCase {
         }
         XCTAssertNotEqual(AppEnv.configURL, AppConfig.defaultURL)
     }
+
+    func testDefaultScratchRootAllowsWrites() throws {
+        // Leave a file for AppEnv's process-exit cleanup.
+        let probe = AppEnv.configURL.deletingLastPathComponent().appendingPathComponent("write-probe.json")
+        let config = AppConfig(refreshIntervalSec: 60)
+        try config.save(to: probe)
+        XCTAssertEqual(try AppConfig.load(from: probe).refreshIntervalSec, 60)
+    }
 }
