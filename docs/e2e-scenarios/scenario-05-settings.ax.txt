@@ -1,8 +1,8 @@
-settingsDoneButton  (Done)
-accountRow-codex-starter@example.test
-accountRow-codex-backup@example.test
-accountRow-deepseek-e2e-deepseek = e2e-deepseek
-refreshIntervalField = 600
-applyIntervalButton  (Apply)
-credential store = In-memory (UI testing)
-second-path config.json refreshIntervalSec = 600
+w0  AXWindow/AXStandardWindow  "AccountTray Settings"
+    w0,0,2  AXButton  (Done)  #settingsDoneButton
+      w0,0,3,1  AXStaticText  = "starter@example.test"  #accountRow-codex-starter@example.test
+      w0,0,3,7  AXStaticText  = "backup@example.test"  #accountRow-codex-backup@example.test
+      w0,0,3,14  AXStaticText  = "e2e-deepseek"  #accountRow-deepseek-e2e-deepseek
+      w0,0,3,20  AXTextField  = "600"  #refreshIntervalField
+      w0,0,3,22  AXButton  (Apply)  #applyIntervalButton
+      w0,0,3,28  AXStaticText  = "In-memory (UI testing)"

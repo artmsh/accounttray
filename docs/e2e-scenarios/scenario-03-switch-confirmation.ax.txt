@@ -1,5 +1,11 @@
-useAccount-codex:backup@example.test
-switchAccount.cancel  (Cancel)
-switchAccount.confirm  (Switch)
-toast = Switched Codex → backup@example.test
-QA .codex/auth.json tokens.account_id = backup
+        x,0,0,0,7  AXStaticText  = "Switch Codex to backup@example.test?"
+        x,0,0,0,9  AXButton  (Cancel)  #switchAccount.cancel
+        x,0,0,0,10  AXButton  (Switch)  #switchAccount.confirm
+
+          x,0,0,0,6,4  AXStaticText  = "Active"
+          x,0,0,0,6,8  AXButton  (Use backup@example.test)  #useAccount-codex:backup@example.test
+
+          x,0,0,0,6,3  AXStaticText  = "starter@example.test"
+          x,0,0,0,6,4  AXButton  (Use starter@example.test)  #useAccount-codex:starter@example.test
+          x,0,0,0,6,7  AXStaticText  = "backup@example.test"
+          x,0,0,0,6,8  AXStaticText  = "Active"

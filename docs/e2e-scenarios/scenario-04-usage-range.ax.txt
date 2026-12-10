@@ -1,6 +1,10 @@
-AccountTray Usage
-statsRangePicker: Today | 7 days | 30 days | All
-selected segment after press: 7 days
-selected segment after second-path rescan: 30 days
-statsRescanButton: Rescan
-30-day fixture summary: 1 session, 1.5k tokens
+w0  AXWindow/AXStandardWindow  "AccountTray Usage"  #stats
+    w0,0,2  AXRadioGroup  = "<AXRadioButton>"  (Range)  #statsRangePicker
+      w0,0,2,1  AXRadioButton/AXSegment  = 1  (7 days)
+      w0,0,4,10  AXStaticText  = "No sessions started in this range."
+
+    w0,0,2  AXRadioGroup  = "<AXRadioButton>"  (Range)  #statsRangePicker
+      w0,0,2,2  AXRadioButton/AXSegment  = 1  (30 days)
+      w0,0,4,3  AXStaticText  = "1.5k"
+      w0,0,4,12  AXStaticText  = "1 session"
+        w0,0,4,13,1  AXStaticText  = "1.5k"

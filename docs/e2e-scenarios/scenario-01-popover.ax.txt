@@ -1,8 +1,11 @@
-statusbar.item → AXPopover
-toolbar-arrow.clockwise  (Refresh)
-toolbar-chart.bar  (Usage stats)
-toolbar-plus  (Add account)
-toolbar-gearshape  (Settings)
-toolbar-power  (Quit)
-Codex · starter@example.test · Active
-Codex · backup@example.test · Use backup@example.test
+  x,0  AXMenuBarItem/AXMenuExtra  ""  (AccountTray)  #statusbar.item
+    x,0,0  AXPopover
+        x,0,0,0,1  AXButton  (Refresh)  #toolbar-arrow.clockwise
+        x,0,0,0,2  AXButton  (Usage stats)  #toolbar-chart.bar
+        x,0,0,0,3  AXButton  (Add account)  #toolbar-plus
+        x,0,0,0,4  AXButton  (Settings)  #toolbar-gearshape
+        x,0,0,0,5  AXButton  (Quit)  #toolbar-power
+          x,0,0,0,6,3  AXStaticText  = "starter@example.test"
+          x,0,0,0,6,4  AXStaticText  = "Active"
+          x,0,0,0,6,7  AXStaticText  = "backup@example.test"
+          x,0,0,0,6,8  AXButton  (Use backup@example.test)  #useAccount-codex:backup@example.test

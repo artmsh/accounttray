@@ -784,6 +784,9 @@ Use and removal still open their respective confirmations before any credential 
 The shared switch/sign-out card uses `Tokens.confirmation`, an opaque #28282B dark / #F9F9FB
 light surface. Material belongs to the popover underneath and the scrim belongs outside the card;
 account content must never compete with the target identity and explanatory text inside it.
+The status item exposes `statusbar.item`, and confirmation buttons expose action-specific
+identifiers such as `switchAccount.cancel` and `switchAccount.confirm`. Settings exposes the
+refresh interval field and Done button so automation can verify that Apply persists the value.
 
 ### Configuration recovery
 

@@ -1,7 +1,9 @@
-providerCard-deepseek  (D, DeepSeek)
-selectedProviderName = DeepSeek
-emailField = e2e-deepseek
-apiKeyField = •
-saveButton  (Save)
-accountRow-deepseek-e2e-deepseek = e2e-deepseek
-credential store = In-memory (UI testing)
+      w0,0,3,3  AXButton  (D, DeepSeek)  #providerCard-deepseek
+    w0,0,5  AXStaticText  = "DeepSeek"  #selectedProviderName
+    w0,0,6  AXTextField  = "e2e-deepseek"  (Label)  #emailField
+    w0,0,7  AXButton  (Continue)  #continueButton
+
+  w0,0,5  AXTextField/AXSecureTextField  = "•"  #apiKeyField
+  w0,0,6  AXButton  (Save)  #saveButton
+
+      w0,0,3,14  AXStaticText  = "e2e-deepseek"  #accountRow-deepseek-e2e-deepseek
