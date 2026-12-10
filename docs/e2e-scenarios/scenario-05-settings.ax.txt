@@ -1,0 +1,6 @@
+settingsDoneButton  (Done)
+accountRow-codex-starter@example.test
+accountRow-codex-backup@example.test
+accountRow-deepseek-e2e-deepseek = e2e-deepseek
+refreshIntervalField = 300
+credential store = In-memory (UI testing)

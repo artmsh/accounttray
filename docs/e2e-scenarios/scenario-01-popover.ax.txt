@@ -1,0 +1,8 @@
+statusbar.item → AXPopover
+toolbar-arrow.clockwise  (Refresh)
+toolbar-chart.bar  (Usage stats)
+toolbar-plus  (Add account)
+toolbar-gearshape  (Settings)
+toolbar-power  (Quit)
+Codex · starter@example.test · Active
+Codex · backup@example.test · Use backup@example.test

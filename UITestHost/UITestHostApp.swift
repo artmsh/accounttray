@@ -19,7 +19,6 @@ struct UITestHostApp: App {
                 WindowPanel(model: model, onDone: { NSApp.keyWindow?.performClose(nil) }).onAppear {
                     guard !started else { return }   // onAppear can fire again on re-layout
                     started = true
-                    AppEnv.prepareForTestingIfNeeded()
                     model.start()
                 }
             } else {

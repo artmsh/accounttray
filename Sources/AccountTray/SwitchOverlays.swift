@@ -46,6 +46,7 @@ private struct ConfirmCard<Badge: View>: View {
     let message: String
     let confirmLabel: String
     let confirmTint: Color
+    let actionIdentifier: String
     @ViewBuilder var badge: () -> Badge
     var onCancel: () -> Void = {}
     var onConfirm: () -> Void = {}
@@ -102,6 +103,7 @@ private struct ConfirmCard<Badge: View>: View {
                                     .strokeBorder(t.hairOut, lineWidth: 0.5))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("\(actionIdentifier).cancel")
 
                     Button(action: onConfirm) {
                         Text(confirmLabel)
@@ -115,6 +117,7 @@ private struct ConfirmCard<Badge: View>: View {
                                     .fill(confirmTint))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("\(actionIdentifier).confirm")
                 }
                 .padding(.top, 17)
             }
@@ -167,6 +170,7 @@ struct SwitchConfirmOverlay: View {
             message: "The live credentials \(info.name) uses will be swapped now. A running session keeps its current limit until it next refreshes.",
             confirmLabel: "Switch",
             confirmTint: Tokens(scheme).accent,
+            actionIdentifier: "switchAccount",
             badge: { ConfirmBadge(provider: target.provider) },
             onCancel: onCancel,
             onConfirm: onConfirm)
@@ -192,6 +196,7 @@ struct SignOutConfirmOverlay: View {
                 : "AccountTray deletes its stored \(info.name) API key. Adding the account back means pasting the key again.",
             confirmLabel: "Sign out",
             confirmTint: Tokens(scheme).red,
+            actionIdentifier: "signOut",
             badge: { ConfirmBadge(provider: target.provider) },
             onCancel: onCancel,
             onConfirm: onConfirm)

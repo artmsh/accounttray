@@ -1,0 +1,7 @@
+providerCard-deepseek  (D, DeepSeek)
+selectedProviderName = DeepSeek
+emailField = e2e-deepseek
+apiKeyField = •
+saveButton  (Save)
+accountRow-deepseek-e2e-deepseek = e2e-deepseek
+credential store = In-memory (UI testing)

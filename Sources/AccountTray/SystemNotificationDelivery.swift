@@ -9,12 +9,12 @@ final class SystemNotificationDelivery: NotificationDelivery {
     /// `UNUserNotificationCenter.current()` requires a real *app* bundle. SPM `swift build`
     /// executables have no bundle at all, and an `xctest` host has a bundle identifier but is
     /// not an app — both raise NSInternalInconsistencyException, so we degrade gracefully.
-    private var unbundled: Bool {
-        Bundle.main.bundleIdentifier == nil || Bundle.main.bundleURL.pathExtension != "app"
+    private var unavailable: Bool {
+        AppEnv.isHermetic || Bundle.main.bundleIdentifier == nil || Bundle.main.bundleURL.pathExtension != "app"
     }
 
     func authorizationStatus() async -> NotifAuthStatus {
-        if unbundled { return .notRequested }
+        if unavailable { return .notRequested }
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         switch settings.authorizationStatus {
         case .authorized, .provisional, .ephemeral: return .allowed
@@ -24,13 +24,13 @@ final class SystemNotificationDelivery: NotificationDelivery {
     }
 
     func requestAuthorization() async -> Bool {
-        if unbundled { return false }
+        if unavailable { return false }
         return (try? await UNUserNotificationCenter.current()
             .requestAuthorization(options: [.alert, .sound])) ?? false
     }
 
     func post(title: String, body: String) async {
-        guard !unbundled else { return }
+        guard !unavailable else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body

@@ -79,9 +79,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Ignoring SIGINT/SIGTERM in a test process would leave `swift test` un-interruptible, and
         // a signal would append to the user's real quit.log.
-        if !AppEnv.isUnitTesting { QuitLog.installSignalHandlers() }
-        QuitLog.startWatchingActivations()
+        if !AppEnv.isHermetic {
+            QuitLog.installSignalHandlers()
+            QuitLog.startWatchingActivations()
+        }
         Self.staleDefaultsKeys.forEach(removeDefault)
+        AppEnv.seedUITestAccountsIfRequested()
         model.start()
         setupStatusItem()
         suppressPlaceholderSettingsWindow()
@@ -100,10 +103,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func handleGetURL(_ event: NSAppleEventDescriptor,
                                     withReplyEvent reply: NSAppleEventDescriptor) {
         guard let s = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
-              let url = URL(string: s) else {
+              var components = URLComponents(string: s) else {
             NSLog("AccountTray: ignoring Get URL event without a usable URL")
             return
         }
+        if AppEnv.isUITesting, components.scheme == "accounttray-qa" { components.scheme = DeepLink.scheme }
+        guard let url = components.url else { return }
         if launched { open(url) } else { pendingLinks.append(url) }
     }
 
@@ -223,6 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         button.image = gaugeImage()
         button.imagePosition = .imageOnly
+        button.setAccessibilityIdentifier("statusbar.item")
         button.action = #selector(togglePopover)
         button.target = self
 
@@ -457,6 +463,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// current event while AppKit asks whether it may terminate, and is gone by the time the app
     /// actually tears down.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !AppEnv.isHermetic else { return .terminateNow }
         let event = NSAppleEventManager.shared().currentAppleEvent
         QuitLog.record(QuitLog.reason(event: event)
                        + " — " + QuitLog.context(senderPID: QuitLog.senderPID(event: event)))

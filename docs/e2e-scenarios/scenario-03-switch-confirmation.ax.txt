@@ -1,0 +1,5 @@
+useAccount-codex:backup@example.test
+switchAccount.cancel  (Cancel)
+switchAccount.confirm  (Switch)
+toast = Switched Codex → backup@example.test
+QA .codex/auth.json tokens.account_id = backup

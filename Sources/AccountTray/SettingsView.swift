@@ -74,6 +74,7 @@ struct SettingsView: View {
                     HStack(spacing: 8) {
                         HStack {
                             TextField("", value: $interval, format: .number)
+                                .accessibilityIdentifier("refreshIntervalField")
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 12.5, design: .monospaced))
                                 .foregroundStyle(t.text).frame(width: 56)
@@ -99,7 +100,9 @@ struct SettingsView: View {
                     }
                     .padding(.horizontal, 14)
 
-                    LaunchAtLoginToggle().padding(.horizontal, 14).padding(.top, 12)
+                    if !AppEnv.isHermetic {
+                        LaunchAtLoginToggle().padding(.horizontal, 14).padding(.top, 12)
+                    }
 
                     sectionLabel("QUOTA ALERTS")
                     quotaAlertsSection(t)
@@ -167,6 +170,7 @@ struct SettingsView: View {
                 Text("Done").font(.system(size: 12, weight: .medium)).foregroundStyle(t.accent)
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsDoneButton")
         }
         .padding(.init(top: 10, leading: 14, bottom: 10, trailing: 14))
     }

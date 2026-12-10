@@ -65,7 +65,7 @@ final class StatsModel: ObservableObject {
     /// The clock "Today" is judged against. Injectable so tests can cross midnight.
     private let now: @Sendable () -> Date
 
-    init(roots: UsageStatsScanner.Roots = .standard(),
+    init(roots: UsageStatsScanner.Roots = AppEnv.statsRoots,
          cacheURL: URL? = StatsModel.defaultCacheURL,
          pricingURL: URL? = StatsModel.defaultPricingURL,
          summaryURL: URL? = StatsModel.defaultSummaryURL,

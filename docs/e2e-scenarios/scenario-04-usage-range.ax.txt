@@ -1,0 +1,4 @@
+AccountTray Usage
+statsRangePicker: Today | 7 days | 30 days | All
+selected segment after press: 7 days
+statsRescanButton: Rescan

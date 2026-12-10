@@ -13,6 +13,7 @@ import Darwin
 /// own stores; this is the backstop for the default nobody remembered to override.
 enum AppEnv {
     static let isUITesting = CommandLine.arguments.contains("--uitesting")
+        || Bundle.main.bundleIdentifier == "dev.corevector.accounttray.qa"
 
     /// The production app never links XCTest, so its presence is an unambiguous marker of a test
     /// process — unlike an environment variable, which `swift test` and Xcode set differently.
@@ -31,6 +32,20 @@ enum AppEnv {
         atexit { try? FileManager.default.removeItem(at: AppEnv.unitTestDirectory) }
         return unitTestDirectory
     }()
+
+    private static let uiTestRoot: URL = {
+        if let path = ProcessInfo.processInfo.environment["ACCOUNTTRAY_TEST_HOME"], path.hasPrefix("/") {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        return FileManager.default.temporaryDirectory
+            .appendingPathComponent("accounttray-uitest-\(UUID().uuidString)", isDirectory: true)
+    }()
+
+    static var statsRoots: UsageStatsScanner.Roots {
+        if isUnitTesting { return .standard(home: unitTestRoot) }
+        if isUITesting { return .standard(home: uiTestRoot) }
+        return .standard()
+    }
 
     /// One shared in-memory store so pool/writer/detector all see the same data under test.
     static let memoryStore = InMemorySecretStore()
@@ -92,19 +107,16 @@ enum AppEnv {
     /// switch record, and detection reads `~/.claude.json`.
     static var nativeLocations: NativeLocations {
         if isUnitTesting { return .sandbox(unitTestRoot) }
-        if isUITesting {
-            return .sandbox(FileManager.default.temporaryDirectory.appendingPathComponent("accounttray-uitest-native"))
-        }
+        if isUITesting { return .sandbox(uiTestRoot) }
         return .standard
     }
 
-    /// Unit tests get a client that refuses every request; a test that needs responses injects a
-    /// stub. UI testing keeps the real client, as before.
-    static var http: HTTPClient { isUnitTesting ? OfflineHTTPClient() : URLSessionHTTPClient() }
+    /// Tests that need provider responses inject a stub.
+    static var http: HTTPClient { isHermetic ? OfflineHTTPClient() : URLSessionHTTPClient() }
 
     /// `nil` means `AlertStateStore`'s own default under Application Support.
     static var alertStateURL: URL? {
-        isUnitTesting ? unitTestRoot.appendingPathComponent("alert-state.json") : nil
+        isHermetic ? configURL.deletingLastPathComponent().appendingPathComponent("alert-state.json") : nil
     }
 
     /// One-time move of the pool out of the keychain and into the vault. Reads the keychain for
@@ -131,20 +143,36 @@ enum AppEnv {
     static var updateLogURL: URL {
         if isUnitTesting { return unitTestRoot.appendingPathComponent("update.log") }
         return isUITesting
-            ? FileManager.default.temporaryDirectory.appendingPathComponent("accounttray-uitest-update.log")
+            ? uiTestRoot.appendingPathComponent("update.log")
             : UpdateLogHealth.defaultURL
     }
 
     static var configURL: URL {
         if isUnitTesting { return unitTestRoot.appendingPathComponent("config.json") }
         return isUITesting
-            ? FileManager.default.temporaryDirectory.appendingPathComponent("accounttray-uitest-config.json")
+            ? uiTestRoot.appendingPathComponent("config.json")
             : AppConfig.defaultURL
     }
 
-    /// Start each UI-test run from a clean slate.
-    static func prepareForTestingIfNeeded() {
-        guard isUITesting else { return }
-        try? FileManager.default.removeItem(at: configURL)
+    /// Seed the real menu-bar app for Beckon. The ordinary XCUITest host starts empty.
+    static func seedUITestAccountsIfRequested() {
+        guard isUITesting, CommandLine.arguments.contains("--uitesting-fixtures") else { return }
+        let pool = KeychainPool(store: memoryStore)
+        let ids = ["starter", "backup"]
+        let accounts = ids.map { Account(provider: .codex, email: "\($0)@example.test") }
+        do {
+            for (account, id) in zip(accounts, ids) {
+                let credential = CodexCred(accessToken: "fixture-\(id)", accountId: id,
+                                           idToken: "fixture", refreshToken: "fixture", lastRefresh: "")
+                try pool.save(.codex(credential), for: account)
+                if id == "starter" {
+                    try ActiveAccountWriter(secretStore: memoryStore, locations: nativeLocations)
+                        .activateCodex(credential)
+                }
+            }
+            try AppConfig(accounts: accounts, alertsEnabled: false).save(to: configURL)
+        } catch {
+            fatalError("Cannot seed AccountTray UI-test accounts: \(error)")
+        }
     }
 }
