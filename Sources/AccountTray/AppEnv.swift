@@ -41,12 +41,6 @@ enum AppEnv {
             .appendingPathComponent("accounttray-uitest-\(UUID().uuidString)", isDirectory: true)
     }()
 
-    static var statsRoots: UsageStatsScanner.Roots {
-        if isUnitTesting { return .standard(home: unitTestRoot) }
-        if isUITesting { return .standard(home: uiTestRoot) }
-        return .standard()
-    }
-
     /// One shared in-memory store so pool/writer/detector all see the same data under test.
     static let memoryStore = InMemorySecretStore()
 

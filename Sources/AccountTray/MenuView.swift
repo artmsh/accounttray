@@ -54,7 +54,6 @@ struct MenuView: View {
     var onOpenPanel: (StatusModel.WindowMode) -> Void = { _ in }
     /// Opens the add panel on this provider, for a row whose grant only a new sign-in can fix.
     var onSignInAgain: (ProviderID) -> Void = { _ in }
-    var onOpenStats: () -> Void = {}
     /// Reports the size this view just laid itself out at, so `NSPopover` can be given a size of
     /// its own (see `AppDelegate.setupStatusItem`). A plain closure, not a notification or a
     /// shared singleton: the popover is the only listener, and a broadcast channel would be a
@@ -151,7 +150,6 @@ struct MenuView: View {
             HStack(spacing: 1) {
                 TBtn(icon: "arrow.clockwise", help: "Refresh") { model.refreshAndToast() }
                     .disabled(!model.canEditConfig)
-                TBtn(icon: "chart.bar", help: "Usage stats") { onOpenStats() }
                 TBtn(icon: "plus", help: "Add account") { openPanel(.add) }
                     .disabled(!model.canEditConfig)
                 TBtn(icon: "gearshape", help: "Settings") { openPanel(.settings) }

@@ -6,13 +6,9 @@ import AccountTrayCore
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model: StatusModel
-    /// `var` so tests can substitute a hermetic model (empty roots, no cache file) before
-    /// opening the window — the default one scans the real home directory.
-    var statsModel: StatsModel
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var settingsController: NSWindowController?
-    private var statsController: NSWindowController?
     private var glanceCancellable: AnyCancellable?
     /// `nonisolated(unsafe)` only so `deinit` can remove them: it is written once, on the main
     /// actor, and `removeObserver` is thread-safe. Without the removal every test's delegate left
@@ -48,17 +44,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// What `NSApplicationDelegateAdaptor` calls in the real app.
     override convenience init() {
-        self.init(model: StatusModel(), statsModel: StatsModel())
+        self.init(model: StatusModel())
     }
 
     /// Tests hand in their own models. `applicationDidFinishLaunching` starts `model` — config load,
     /// vault migration, and a refresh across every provider — so a delegate whose model was swapped
     /// only *after* launch has already run all of that against the real defaults.
-    init(model: StatusModel, statsModel: StatsModel,
+    init(model: StatusModel,
          removeDefault: @escaping (String) -> Void = AppDelegate.standardRemoveDefault,
          updateLogURL: URL = AppEnv.updateLogURL) {
         self.model = model
-        self.statsModel = statsModel
         self.removeDefault = removeDefault
         self.updateLogURL = updateLogURL
         super.init()
@@ -88,9 +83,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.start()
         setupStatusItem()
         suppressPlaceholderSettingsWindow()
-        // QA seam: bring up the usage window without the menu-bar dance, so the real app (not
-        // just unit tests) can be exercised on the surface where AppKit sizing bugs show up.
-        if CommandLine.arguments.contains("--open-stats") { openStats() }
         launched = true
         let queued = pendingLinks
         pendingLinks = []
@@ -125,11 +117,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             togglePopover(nil)
         case .refresh:
             model.refreshAndToast()
-        case .stats(let rescan):
-            openStats()
-            // openStats already started a first scan if none had run; a rescan on top of that
-            // would just cancel and restart it.
-            if rescan, !statsModel.isScanning { statsModel.refresh() }
         case .settings:
             openSettings(mode: .settings)
         case .add(let provider):
@@ -244,7 +231,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             rootView: MenuView(model: model,
                                onOpenPanel: { [weak self] mode in self?.openSettings(mode: mode) },
                                onSignInAgain: { [weak self] p in self?.openSettings(mode: .add, provider: p) },
-                               onOpenStats: { [weak self] in self?.openStats() },
                                onContentSize: { [weak pop] size in
                                    // Hop to the next main-loop turn: the report comes out of a
                                    // SwiftUI update, and resizing the popover inside that pass is
@@ -297,8 +283,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let button = statusItem?.button else { return }
         button.attributedTitle = NSAttributedString(string: "")
         button.imagePosition = .imageOnly
-        // A stalled snapshot updater (#36) rides along in the tooltip only: it fails closed, and a
-        // transient Forgejo outage is not worth a notification. One ≤16 KB tail read per refresh.
+        // A stalled snapshot updater (#36) rides along in the tooltip only: it fails closed, and the
+        // install hook already notifies on a failed install. One ≤16 KB tail read per refresh.
         let updates = UpdateLogHealth.read(updateLogURL).summary
         let rows = glances.compactMap { g in
             StatusBarGlyph.Mark.of(g.provider).map {
@@ -429,32 +415,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
     }
 
-    /// Global usage stats. Its own window rather than a third `WindowMode`: the settings window
-    /// is pinned to the popover width and a fixed height, which a stats table cannot live in.
-    func openStats() {
-        NSApp.setActivationPolicy(.regular)
-        if statsController == nil {
-            let vc = NSHostingController(rootView: StatsView(model: statsModel))
-            let window = NSWindow(contentViewController: vc)
-            window.title = "AccountTray Usage"
-            window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
-            window.delegate = self
-            window.identifier = NSUserInterfaceItemIdentifier("stats")
-            // Same reason as the settings window: NSHostingController's automatic content-driven
-            // resize recurses through windowDidLayout on every relayout. We size once and let the
-            // user resize from there (min only — a fixed min == max would make it unresizable).
-            vc.sizingOptions = []
-            window.contentMinSize = NSSize(width: 520, height: 420)
-            window.setContentSize(NSSize(width: 620, height: 640))
-            window.center()
-            statsController = NSWindowController(window: window)
-        }
-        statsController?.showWindow(nil)
-        statsController?.window?.makeKeyAndOrderFront(nil)
-        if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
-        statsModel.loadIfNeeded()
-    }
-
     /// The app leaves no crash log when another process simply *asks* it to quit (an
     /// `osascript … quit` hits every instance by name), which from the outside is
     /// indistinguishable from a crash: the menu-bar icon is just gone. Record who asked.
@@ -479,10 +439,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let w, let closing else { return false }
                 return ObjectIdentifier(w) == closing
             }
-            if isClosing(statsController?.window) { statsController = nil }
             if isClosing(settingsController?.window) { settingsController = nil }
             // Only drop back to accessory once no app window is left standing.
-            let stillOpen = [settingsController?.window, statsController?.window]
+            let stillOpen = [settingsController?.window]
                 .compactMap { $0 }.contains { $0.isVisible && !isClosing($0) }
             if !stillOpen { NSApp.setActivationPolicy(.accessory) }
         }

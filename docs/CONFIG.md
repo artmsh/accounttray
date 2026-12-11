@@ -22,8 +22,8 @@ Claude Code's item.
 
 ### Refreshed by switchyard (router-owned accounts)
 
-Once [switchyard](https://fg.jo/art/switchyard) has imported an account's grant
-(`switchyard secrets-import`, switchyard#186), the router is that grant's only rotator. A Codex
+Once switchyard, a self-hosted LLM router, has imported an account's grant
+(`switchyard secrets-import`), the router is that grant's only rotator. A Codex
 refresh token is single-use: whoever presents it first wins and every other copy dies, so a login
 held by both AccountTray (or a Codex CLI it switched to) and the router fails on whichever side
 rotates second. Turn on **Settings → Accounts → Refreshed by switchyard** under each imported Codex
@@ -41,7 +41,7 @@ echoes the surrogate. Access tokens are reusable, so any number of holders can s
 AccountTray where the router is in `config.json`:
 
 ```json
-{"switchyard": {"url": "https://switch.yard",
+{"switchyard": {"url": "https://router.example",
                 "delegationKeyFile": "~/.config/account-tray/switchyard-delegation-key"}}
 ```
 
@@ -65,8 +65,8 @@ Codex account AccountTray:
   delegation. A refused mint is not retried within the hour.
 - offers **Use**, which installs the delegated pair into `~/.codex/auth.json`. Point the Codex CLI
   at the router so its own refreshes go there too:
-  `CODEX_REFRESH_TOKEN_URL_OVERRIDE=https://switch.yard/codex/oauth/token` and
-  `CODEX_REVOKE_TOKEN_URL_OVERRIDE=https://switch.yard/codex/oauth/revoke`. Without them the CLI
+  `CODEX_REFRESH_TOKEN_URL_OVERRIDE=https://router.example/codex/oauth/token` and
+  `CODEX_REVOKE_TOKEN_URL_OVERRIDE=https://router.example/codex/oauth/revoke`. Without them the CLI
   would send the surrogate to OpenAI, which refuses it.
 - when switching away, adopts the departing `auth.json` into the account's pool slot only if it
   holds the delegation (`sycdx_`). A real pair there is a separate login made in the CLI, and is
@@ -129,38 +129,3 @@ panel (not an error).
 ```json
 {"provider": "gemini", "email": "you@example.com", "gcpProject": "your-gcp-project-id"}
 ```
-
-## Usage window
-
-The usage window reads `~/.claude/projects/**.jsonl`, `~/.codex/sessions/**.jsonl`, Antigravity's
-`~/.gemini/antigravity-cli/conversations/*.db`, and legacy Gemini CLI JSONL directly — nothing is
-sent anywhere. Antigravity generation accounting is decoded from the SQLite protobuf records; the
-old source remains a separate "Gemini CLI (legacy)" row.
-
-Two files sit next to `config.json`:
-
-- `~/.config/account-tray/usage-stats-cache.json` — per-file parse results keyed by size+mtime, so
-  only the first scan reads every transcript and later ones are incremental
-  ([scan cache](GLOSSARY.md#scan-cache)).
-- `~/.config/account-tray/usage-stats-summary.json` — the last completed scan's totals for every
-  range, shown the moment the window opens while a background rescan runs
-  ([summary snapshot](GLOSSARY.md#summary-snapshot)).
-
-Both are caches: deleting them only costs one full rescan.
-
-### Pricing
-
-Cost is **API-equivalent** — what the tokens would bill at published list prices, not what a
-subscription actually charged. Anthropic rates are built in (and Claude Code's own recorded
-`totalCostUSD` wins whenever a transcript has it); models with no published rate we can cite
-(OpenAI/Google) are counted in tokens but reported as *unpriced*. To include them, add rates
-per million tokens to `~/.config/account-tray/pricing.json`:
-
-```json
-{ "gpt-5-codex": { "input": 1.25, "output": 10.0, "cacheRead": 0.125 } }
-```
-
-`cacheRead` / `cacheWrite5m` / `cacheWrite1h` are optional and default to 0.1× / 1.25× / 2× input.
-
-"Model time" only counts what a CLI recorded itself (Claude Code's `totalAPIDuration`); Codex,
-Antigravity and Gemini CLI log none, and the window says so rather than guessing from wall-clock gaps.

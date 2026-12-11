@@ -37,16 +37,6 @@ final class TestSandbox {
                     alertStateURL: root.appendingPathComponent("alert-state.json"))
     }
 
-    /// No roots and no cache; `summaryURL` is nil unless a test wants the persisted snapshot, and
-    /// then it is a sandbox path.
-    func statsModel(summaryURL: URL? = nil,
-                    rangeStore: StatsModel.RangeStore = .none,
-                    now: @escaping @Sendable () -> Date = { Date() }) -> StatsModel {
-        StatsModel(roots: .init(claudeProjects: nil, codexSessions: nil, geminiTmp: nil),
-                   cacheURL: nil, pricingURL: nil, summaryURL: summaryURL, rangeStore: rangeStore,
-                   now: now)
-    }
-
     /// Keys the delegate removed from its defaults — recorded, never applied to real defaults.
     private(set) var removedDefaults: [String] = []
 
@@ -54,7 +44,7 @@ final class TestSandbox {
     var updateLogURL: URL { root.appendingPathComponent("update.log") }
 
     func appDelegate() -> AppDelegate {
-        AppDelegate(model: model(), statsModel: statsModel(),
+        AppDelegate(model: model(),
                     removeDefault: { [weak self] in self?.removedDefaults.append($0) },
                     updateLogURL: updateLogURL)
     }

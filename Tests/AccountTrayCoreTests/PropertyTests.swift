@@ -151,9 +151,6 @@ private struct SplitMix64: RandomNumberGenerator {
         case .popover: components.host = "popover"
         case .refresh: components.host = "refresh"
         case .settings: components.host = "settings"
-        case .stats(let rescan):
-            components.host = "stats"
-            if rescan { components.queryItems = [.init(name: "rescan", value: "1")] }
         case .add(let provider):
             components.host = "add"
             if let provider { components.queryItems = [.init(name: "provider", value: provider.rawValue)] }
@@ -170,8 +167,7 @@ private struct SplitMix64: RandomNumberGenerator {
             let providers = ProviderID.allCases
             let label = ["dev+", "a&b=", "café", "#tag", "a%2Bb", "two words"].randomElement(using: &random)!
             let email = "\(label)\(random.next())@example.test"
-            let links: [DeepLink] = [.popover, .refresh, .settings, .stats(rescan: true), .stats(rescan: false),
-                                     .add(provider: nil)]
+            let links: [DeepLink] = [.popover, .refresh, .settings, .add(provider: nil)]
                 + providers.flatMap { [.add(provider: $0), .switchAccount(provider: $0, email: email)] }
             for link in links {
                 try #require(DeepLink.parse(Self.url(for: link)) == link)

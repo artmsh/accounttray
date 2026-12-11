@@ -71,18 +71,14 @@ final class AccessibilityControlsTests: XCTestCase {
         let account = Account(provider: .codex, email: "fixture@example.invalid")
         model.config.accounts = [account]
         var panel: StatusModel.WindowMode?
-        var statsOpened = false
-        let window = host(MenuView(model: model, onOpenPanel: { panel = $0 },
-                                   onOpenStats: { statsOpened = true }))
+        let window = host(MenuView(model: model, onOpenPanel: { panel = $0 }))
         defer { window.close() }
-        for icon in ["arrow.clockwise", "chart.bar", "plus", "gearshape", "power"] {
+        for icon in ["arrow.clockwise", "plus", "gearshape", "power"] {
             let button = try element("toolbar-\(icon)", in: window)
             XCTAssertEqual(button.accessibilityRole(), .button)
             XCTAssertNotNil(button.accessibilityLabel())
             XCTAssertTrue(button.canPress())
         }
-        try press("toolbar-chart.bar", in: window)
-        XCTAssertTrue(statsOpened)
         try press("toolbar-plus", in: window)
         XCTAssertEqual(panel, .add)
         try press("toolbar-gearshape", in: window)

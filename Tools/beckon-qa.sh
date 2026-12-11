@@ -21,7 +21,7 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/accounttray-qa.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 trap 'exit 1' HUP INT TERM
 app="$scratch/AccountTray QA.app"
-mkdir -p "$app/Contents/MacOS" "$scratch/state/.claude/projects/qa"
+mkdir -p "$app/Contents/MacOS" "$scratch/state"
 cp .build/debug/AccountTray "$app/Contents/MacOS/"
 plist="$app/Contents/Info.plist"
 cp packaging/Info.plist "$plist"
@@ -35,12 +35,6 @@ plutil -replace CFBundleURLTypes -xml '<array><dict>
 plutil -remove CFBundleIconFile "$plist"
 plutil -insert LSEnvironment -xml '<dict/>' "$plist"
 plutil -insert LSEnvironment.ACCOUNTTRAY_TEST_HOME -string "$scratch/state" "$plist"
-
-# One synthetic session falling outside 7 days and inside 30 days.
-stamp=$(date -u -v-15d '+%Y-%m-%dT%H:%M:%SZ')
-cat > "$scratch/state/.claude/projects/qa/fixture.jsonl" <<JSON
-{"type":"assistant","timestamp":"$stamp","message":{"id":"qa","model":"claude-opus-5","content":[],"usage":{"input_tokens":1200,"output_tokens":300}}}
-JSON
 codesign --force --sign - "$app" >&2
 codesign --verify --strict "$app"
 trap - EXIT HUP INT TERM

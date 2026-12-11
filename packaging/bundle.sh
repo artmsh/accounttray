@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 # CFBundleVersion is the build identifier. It defaults to VERSION, so a versioned
 # release build is byte-identical to what this script has always produced, and can
 # be overridden with BUILD_ID for a rolling snapshot build. macOS requires it to be
-# a period-separated list of integers, so the snapshot workflow passes
+# a period-separated list of integers, so hooks/install.conf passes
 # "$VER.$(git rev-list --count HEAD)" (e.g. 4.318) rather than something like
 # "4+g2ed4ef6", which is invalid and misread by the loader. That form is also
 # ordered: under normal history the commit count only grows on main, and a VERSION

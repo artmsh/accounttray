@@ -13,7 +13,6 @@ code does not itself call by that name.
 - [Active account and switching](#active-account-and-switching)
 - [Alerts](#alerts)
 - [Menu bar and popover](#menu-bar-and-popover)
-- [The usage (stats) window](#the-usage-stats-window)
 - [Build and release](#build-and-release)
 - [Known drift (README vs code)](#known-drift-readme-vs-code)
 
@@ -214,7 +213,7 @@ reads the newest such row read-only + `immutable=1` so it never locks the runnin
 costs no quota. It is now the *fallback* behind the [live usage reading](#live-usage-reading): it
 belongs to whichever account the CLI last ran as, and recent CLI versions stopped logging it. Parsed
 into `CodexRateLimitParser.Snapshot { windows, limitReached, resetCredits }`, like the live body.
-(Nothing to do with the [snapshot release](#snapshot-release), which is a build channel.)
+(Nothing to do with a [snapshot build](#snapshot-build), which is a kind of app bundle.)
 [`Sources/AccountTrayCore/CodexUsageStore.swift`](../Sources/AccountTrayCore/CodexUsageStore.swift),
 [`parsers/CodexRateLimitParser.swift`](../Sources/AccountTrayCore/parsers/CodexRateLimitParser.swift)
 
@@ -672,7 +671,7 @@ being one).
 ### popover
 
 The transient `NSPopover` hosting `MenuView`: the account list, per-provider groups, the ＋ button,
-refresh, settings and the usage window. Fixed width `Tray.popWidth` (362 pt), height driven by
+refresh and settings. Fixed width `Tray.popWidth` (362 pt), height driven by
 content.
 [`AppDelegate.setupStatusItem`](../Sources/AccountTray/AppDelegate.swift),
 [`MenuView.swift`](../Sources/AccountTray/MenuView.swift),
@@ -711,11 +710,9 @@ confirmations, refresh, [reset toast](#reset-toast-distinct-from-a-recovered-not
 
 ### window mode
 
-Which panel the single Settings window shows: `.settings` or `.add`. The [usage
-window](#the-usage-stats-window) is a *separate* `NSWindow`, because the settings window is pinned
-to the popover's width.
+Which panel the single Settings window shows: `.settings` or `.add`.
 [`StatusModel.WindowMode`](../Sources/AccountTray/StatusModel.swift),
-[`AppDelegate.openSettings` / `openStats`](../Sources/AccountTray/AppDelegate.swift)
+[`AppDelegate.openSettings`](../Sources/AccountTray/AppDelegate.swift)
 
 ### design tokens
 
@@ -726,148 +723,13 @@ the whole UI draws from, mirroring the prototype's CSS. See
 
 ---
 
-## The usage (stats) window
-
-Everything here is mined from the agent CLIs' **local** session logs; nothing is sent anywhere.
-
-### agent CLI
-
-`AgentCLI`: `claudeCode`, `codex`, `antigravity`, `geminiCLI` — the log sources, deliberately a separate enum from
-[`ProviderID`](#provider-id) (there is no DeepSeek CLI log), mapped back to provider identity only
-for drawing the chip. `antigravity` reads generation accounting from the CLI's SQLite/protobuf
-conversation databases. `geminiCLI` remains the legacy JSONL source and is labelled accordingly.
-[`Sources/AccountTrayCore/stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift),
-[`StatsView.providerID`](../Sources/AccountTray/StatsView.swift)
-
-### session
-
-One transcript / rollout file rolled into a `SessionStat`: id, start/end, tokens, per-model split,
-tool calls, peak context. Claude sessions come from `~/.claude/projects/**/<sessionId>.jsonl`, Codex
-from `~/.codex/sessions/**.jsonl`, Antigravity from
-`~/.gemini/antigravity-cli/conversations/*.db`, and legacy Gemini from
-`~/.gemini/tmp/*/chats/*.jsonl`.
-[`stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift),
-[`stats/UsageStatsScanner.swift`](../Sources/AccountTrayCore/stats/UsageStatsScanner.swift)
-
-### subagent thread
-
-A Codex sub-session that gets its own rollout file (`thread_source == "subagent"`, or a
-`source.subagent` payload). Counted as `subagentSessions`, not `sessions`, so the session count is
-not inflated and per-session averages are not deflated. Claude Code logs subagent turns *inside* the
-parent transcript, so its sub-sessions are simply folded in.
-[`stats/CodexRolloutParser.swift`](../Sources/AccountTrayCore/stats/CodexRolloutParser.swift),
-[`stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift)
-
-### runs
-
-`sessions + subagentSessions`, the denominator for per-session averages: averages should describe
-agent runs, not only user-started ones.
-[`CLIStats.runs`](../Sources/AccountTrayCore/stats/UsageStats.swift)
-
-### token totals
-
-`TokenTotals`, normalised to a **disjoint** convention across CLIs: `input` is uncached prompt
-tokens only, `cacheRead` / `cacheWrite5m` / `cacheWrite1h` counted separately, `output` includes
-`reasoning` (tracked as a subset, never added to `total`). Claude's logs are already disjoint; the
-Codex parser subtracts `cached_input_tokens` before filling this in.
-[`stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift)
-
-### API-equivalent cost
-
-What a session's tokens *would* bill at published list prices, not what a subscription actually
-charged. Rates are USD per **million** tokens; Anthropic's are built in, and cache rates default to
-0.1× / 1.25× / 2× of input when unspecified.
-[`stats/ModelPricing.swift`](../Sources/AccountTrayCore/stats/ModelPricing.swift)
-
-### measured cost
-
-A cost the CLI recorded itself (Claude's `cost-state.totalCostUSD`). It wins over the pricing table
-wherever a transcript has it (`SessionCost.measured`).
-[`stats/ClaudeTranscriptParser.swift`](../Sources/AccountTrayCore/stats/ClaudeTranscriptParser.swift),
-[`stats/ModelPricing.swift`](../Sources/AccountTrayCore/stats/ModelPricing.swift)
-
-### unpriced model / session
-
-A model with no rate in the table (OpenAI's and Google's are deliberately absent rather than
-guessed). Its tokens are counted but excluded from `costUSD`, and the window names the models. Rates
-can be added per million tokens in `~/.config/account-tray/pricing.json`; lookup is longest-prefix,
-so `claude-opus-5` matches a dated `claude-opus-5-20260401`.
-[`stats/ModelPricing.swift`](../Sources/AccountTrayCore/stats/ModelPricing.swift)
-
-### recorded model time
-
-Summed `measuredAPIDurationMs`, i.e. only what a CLI logged itself (Claude's
-`cost-state.totalAPIDuration`). Codex and Gemini CLI log none, and the UI says "not recorded by
-these CLIs" rather than inferring it from wall-clock gaps. **Coverage** is the share of runs that
-carried such a figure.
-[`stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift),
-[`Sources/AccountTray/StatsView.swift`](../Sources/AccountTray/StatsView.swift)
-
-### peak context
-
-`maxContextTokens`: the largest prompt actually sent in a session (input + cache read + cache
-write), *not* the model's context ceiling. The window shows its average per CLI ("avg peak prompt").
-[`stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift),
-[`StatsView.metricGrid`](../Sources/AccountTray/StatsView.swift)
-
-### scan cache
-
-Per-file parse results keyed by `(size, mtime)` in an envelope stamped `version: 2`, so a rescan
-only re-reads files that grew or appeared. `filesScanned` vs `reparsedFiles` reports the split. The
-scanner takes the cache file as a `cacheURL`; the app is what points it at
-`~/.config/account-tray/usage-stats-cache.json`.
-[`stats/UsageStatsScanner.swift`](../Sources/AccountTrayCore/stats/UsageStatsScanner.swift),
-[`StatsModel.defaultCacheURL`](../Sources/AccountTray/StatsModel.swift)
-
-### summary snapshot
-
-`UsageStatsSnapshot`: the last completed scan's rolled-up `UsageStatsSummary` for *every*
-[range](#range), stamped `version: 1`, in `~/.config/account-tray/usage-stats-summary.json` (next to
-the scan cache; the path is injected as `summaryURL`). `StatsModel` reads it at init, so the window
-shows numbers the moment it opens after a relaunch and says "Updating…" while the background scan
-replaces them. A cancelled scan never overwrites it, and a `today` entry taken on an earlier
-calendar day is dropped rather than shown.
-[`stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift),
-[`StatsModel.defaultSummaryURL`](../Sources/AccountTray/StatsModel.swift)
-
-### range
-
-`UsageStatsRange`: `today`, `week` (7 days), `month` (30 days), `all` — the reporting period chosen
-in the usage window's header picker and passed to `UsageStatsSummary.build(range:)`. It filters every
-total, the per-CLI cards included. Bounded ranges are local calendar days, today included (`week`
-starts at midnight six days ago). The choice is remembered in `UserDefaults` (`usageStatsRange`).
-[`stats/UsageStats.swift`](../Sources/AccountTrayCore/stats/UsageStats.swift),
-[`StatsView.header`](../Sources/AccountTray/StatsView.swift)
-
-### per-session attribution
-
-How a [session](#session) is placed in a [range](#range): it counts, whole, in the range it
-**started** in (`SessionStat.start`), even when it ran on past the range's start. A session opened
-yesterday evening and still running is not in "Today". Exact per-day totals would need the parsers
-to emit per-day token buckets — a scan-cache version bump and a full reparse — and were deliberately
-left out.
-[`UsageStatsRange`](../Sources/AccountTrayCore/stats/UsageStats.swift)
-
-### since
-
-The oldest session start seen *within the selected [range](#range)*, i.e. the span the totals
-actually cover. The header shows it only for `all`; a bounded range names its span in the picker.
-[`UsageStatsSummary`](../Sources/AccountTrayCore/stats/UsageStats.swift)
-
-### hero tile (UI-only)
-
-The three headline numbers at the top of the usage window: TOKENS, COST, MODEL TIME.
-[`StatsView.hero`](../Sources/AccountTray/StatsView.swift)
-
----
-
 ## Build and release
 
 ### version
 
 A single integer in the `VERSION` file. It is always stamped into
 `CFBundleShortVersionString`; `CFBundleVersion` takes it too unless `BUILD_ID` overrides it (a
-[snapshot release](#snapshot-release) passes `<VERSION>.<commit count>`). Bump `VERSION` in the same
+[snapshot build](#snapshot-build) passes `<VERSION>.<commit count>`). Bump `VERSION` in the same
 change as any non-minor code change.
 [`VERSION`](../VERSION), [`packaging/bundle.sh`](../packaging/bundle.sh)
 
@@ -878,41 +740,46 @@ is `4.318` (VERSION plus `git rev-list --count HEAD`, i.e. every commit reachabl
 commit, merged side branches included — monotonic across a VERSION bump) and not `4+g2ed4ef6`. The
 sha is carried separately in `ATSnapshotCommit`, and the three are joined again for display by
 `AccountTrayCore.displayVersion` — Settings reads `AccountTray v4 · build 4.318 (snapshot 2ed4ef6)`,
-versus a bare `AccountTray v4` for a versioned build (whose build id equals `VERSION` and is therefore
+versus a bare `AccountTray v4` for a [release build](#release-build) (whose build id equals `VERSION` and is therefore
 left out), and `AccountTray dev` when run unbundled. The line is selectable, for pasting into a bug
 report.
 [`packaging/bundle.sh`](../packaging/bundle.sh),
 [`Sources/AccountTrayCore/Version.swift`](../Sources/AccountTrayCore/Version.swift)
 
-### versioned release
+### release build
 
-On a green push to `main`, CI cuts `v<VERSION>` through the Forgejo releases API **only if that tag
-is not published yet**; docs/CI-only commits therefore release nothing. `workflow_dispatch` on
-`main` re-runs the same job by hand. This is the stable channel: it is not a pre-release, so it is
-what `GET /releases/latest` resolves to.
-`.forgejo/workflows/ci.yml` (removed on the move to GitHub)
+A bundle built without `BUILD_ID` or `SNAPSHOT_COMMIT`, as a plain `./packaging/bundle.sh` or the
+Nix build makes it: its build id equals `VERSION` and it has no `ATSnapshotCommit`. The
+[updater](#install-hook) treats it as not current and replaces it. Nothing publishes release
+archives; the GitHub repository has no releases.
+[`packaging/bundle.sh`](../packaging/bundle.sh)
 
-### snapshot release
+### snapshot build
 
-The rolling pre-release channel: one release on the fixed `snapshot` tag, deleted and re-created on
-the pushed commit by every green push to `main`. Assets are named without a version
-(`AccountTray-snapshot.zip`, `AccountTray-snapshot.dmg`, and a `snapshot.json` sidecar carrying the
-[build id](#build-id), commit and sha256s) so
-`https://github.com/artmsh/accounttray/releases/download/snapshot/<name>` stays valid across every
-re-publish — that URL resolves by (tag, asset name), unlike `/attachments/<uuid>` or anything built
-from a release id, both of which are minted fresh each time. It is flagged `prerelease`, which is
-what keeps it out of `GET /releases/latest`. Moving the tag requires deleting the release *and then*
-the git tag: the releases API never deletes a tag, and creating a release over an existing tag
-silently leaves the ref where it was. (Unrelated to the [Codex rate-limit snapshot](#snapshot-codex).)
-`.forgejo/workflows/snapshot.yml` (removed on the move to GitHub)
+A bundle built with `BUILD_ID=<VERSION>.<commit count>` and `SNAPSHOT_COMMIT=<short sha>`, which
+`bundle.sh` stores as `ATSnapshotCommit`. The [install hook](#install-hook) makes these. The updater
+identifies a build by `ATSnapshotCommit`, never by the [build id](#build-id), because the commit
+count goes backwards after a force-push. (Unrelated to the [Codex rate-limit snapshot](#snapshot-codex).)
+[`packaging/bundle.sh`](../packaging/bundle.sh), [`hooks/install.conf`](../hooks/install.conf)
+
+### install hook
+
+`hooks/`, enabled with `git config core.hooksPath hooks`. When `main` moves, it builds a
+[snapshot build](#snapshot-build) of the committed tree and hands it to the updater,
+`packaging/accounttray-update.sh`, through a `file://` `snapshot.json` sidecar. The updater
+verifies the bundle, swaps it into `/Applications`, restarts exactly the pids that ran the old one
+and writes `update.log`, which `UpdateLogHealth` reads for the stalled-updater tooltip line.
+[`hooks/install-post`](../hooks/install-post),
+[`packaging/accounttray-update.sh`](../packaging/accounttray-update.sh),
+[`docs/DISTRIBUTION.md`](DISTRIBUTION.md#local-install-hook)
 
 ### ad-hoc signed
 
-`codesign -s -`, the default local signing, and the fallback for snapshots and releases whose
-signing secrets are absent. It yields a new code identity per build, which is why keychain ACLs
-stop matching and the [vault](#vault) exists. The alternatives set `CODESIGN_IDENTITY`: the
-Apple Development cert (snapshots — stable, not notarizable) or a Developer ID identity plus
-notarization (releases).
+`codesign -s -`, the default signing when `CODESIGN_IDENTITY` is unset, and what
+`with-signing-keychain.sh` falls back to without a `.p12`. It yields a new code identity per
+build, which is why keychain ACLs stop matching and the [vault](#vault) exists. The alternatives set
+`CODESIGN_IDENTITY`: an Apple Development certificate (stable, not notarizable) or a Developer ID
+identity, which `packaging/notarize.sh` can then notarize.
 [`packaging/bundle.sh`](../packaging/bundle.sh), [`docs/DISTRIBUTION.md`](DISTRIBUTION.md)
 
 ### UI-testing mode

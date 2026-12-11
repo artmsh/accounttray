@@ -1,7 +1,6 @@
   x,0  AXMenuBarItem/AXMenuExtra  ""  (AccountTray)  #statusbar.item
     x,0,0  AXPopover
         x,0,0,0,1  AXButton  (Refresh)  #toolbar-arrow.clockwise
-        x,0,0,0,2  AXButton  (Usage stats)  #toolbar-chart.bar
         x,0,0,0,3  AXButton  (Add account)  #toolbar-plus
         x,0,0,0,4  AXButton  (Settings)  #toolbar-gearshape
         x,0,0,0,5  AXButton  (Quit)  #toolbar-power

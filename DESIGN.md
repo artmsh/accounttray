@@ -812,22 +812,6 @@ one intentional line instead of squeezing long pool names between two meters and
 Full duration and scope stay in the tooltip and accessible reading, and the expanded titles keep
 their existing wording. Already-distinct 5h / 1w labels keep their familiar single-line shape.
 
-### Usage window header
-
-The header carries the range picker — Today · 7 days · 30 days · All — as a native small segmented
-control, `.fixedSize()`, right-aligned before the Rescan slot: a system control, not a custom-drawn
-one, so it takes the accent and appearance on its own. "since Mar 18, 2025" shows only under All; a
-bounded range already names its span. While the last scan's persisted numbers are on screen and a
-refresh runs, the trailing slot reads "Updating…" in `Tokens.text3` beside the small spinner —
-quiet, because the figures are already useful; the file count "412/3,180" is kept for the first,
-empty-window scan only. A range with no sessions says so in one `Tokens.text3` line under
-"BY AGENT CLI" rather than leaving an empty column under zero heroes.
-
-The CLI card header spells out **subagent run(s)** beside its top-level session count. Cost
-captions name **unpriced runs**, including both sessions and separately logged subagent runs;
-the hero uses the same denominator. The footnote explains that convention once alongside the
-existing difference between Claude's embedded subagent turns and Codex's separate transcripts.
-
 ### Reviewing it
 
 `METER_OUT=<dir> swift test --filter MeterBarTests` writes both the meter sheet and the detail

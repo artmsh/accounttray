@@ -146,31 +146,8 @@ final class ReadmeScreenshotTests: XCTestCase {
         try write([snapshot(confirm), snapshot(confirm, scheme: .light)], to: "signout-confirm.png")
     }
 
-    /// Audit fixtures cover the exact dimensions of the fixed settings window and the minimum
-    /// usage window. The snapshot is persisted synthetic telemetry, never the user's log scan.
+    /// Audit fixtures cover the exact dimensions of the fixed settings window.
     func testAuditReviewSurfaces() throws {
-        let now = Date()
-        var stats = CLIStats(cli: .codex)
-        stats.sessions = 33; stats.subagentSessions = 59
-        stats.unpricedSessions = 92; stats.unpricedModels = ["fixture-unpriced-model"]
-        stats.tokens = TokenTotals(input: 92_000)
-        let summary = UsageStatsSummary(perCLI: [stats], total: stats, filesScanned: 92,
-                                       generatedAt: now, since: now)
-        let url = sandbox.root.appendingPathComponent("audit-usage.json")
-        UsageStatsSnapshot(generatedAt: now, summaries: [.all: summary]).save(to: url)
-        let logs = sandbox.root.appendingPathComponent("codex-fixtures")
-        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
-        for i in 0..<92 {
-            let lines = """
-            {"timestamp":"2026-09-01T10:00:00Z","type":"session_meta","payload":{"id":"fixture-\(i)","thread_source":"\(i < 33 ? "user" : "subagent")"}}
-            {"timestamp":"2026-09-01T10:00:01Z","type":"turn_context","payload":{"model":"fixture-unpriced-model"}}
-            {"timestamp":"2026-09-01T10:01:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"output_tokens":0}}}}
-            """
-            try lines.write(to: logs.appendingPathComponent("rollout-fixture-\(i).jsonl"), atomically: true, encoding: .utf8)
-        }
-        let usage = StatsModel(roots: .init(claudeProjects: nil, codexSessions: logs, geminiTmp: nil),
-                               cacheURL: nil, pricingURL: nil, summaryURL: url, rangeStore: .none)
-
         try FileManager.default.createDirectory(at: sandbox.root, withIntermediateDirectories: true)
         try Data(#"{"refreshIntervalSec":"300","accounts":[]}"#.utf8)
             .write(to: sandbox.root.appendingPathComponent("config.json"))
@@ -184,8 +161,6 @@ final class ReadmeScreenshotTests: XCTestCase {
                       to: "add-preset-\(suffix).png")
             try write([snapshotView(SettingsView(model: failed), size: NSSize(width: Tray.popWidth, height: 440), scheme: scheme)],
                       to: "config-error-\(suffix).png")
-            try write([snapshotView(StatsView(model: usage), size: NSSize(width: 520, height: 640), scheme: scheme)],
-                      to: "usage-counts-\(suffix).png")
         }
     }
 

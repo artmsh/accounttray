@@ -9,7 +9,6 @@ import Foundation
 public enum DeepLink: Equatable, Sendable {
     case popover
     case refresh
-    case stats(rescan: Bool)
     case settings
     case add(provider: ProviderID?)
     case switchAccount(provider: ProviderID, email: String)
@@ -34,7 +33,7 @@ public enum DeepLink: Equatable, Sendable {
 
     /// Accepts both `accounttray://route?…` and the host-less `accounttray:route?…`; route names
     /// and provider ids are matched case-insensitively. A trailing slash is tolerated, any deeper
-    /// path is not — `accounttray://stats/foo` is an unknown route, not `stats`.
+    /// path is not — `accounttray://settings/foo` is an unknown route, not `settings`.
     public static func parse(_ url: URL) throws -> DeepLink {
         guard url.scheme?.lowercased() == scheme else { throw ParseError.wrongScheme(url.scheme) }
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
@@ -73,9 +72,6 @@ public enum DeepLink: Equatable, Sendable {
         case "popover":  return .popover
         case "refresh":  return .refresh
         case "settings": return .settings
-        case "stats":
-            let flag = query["rescan"]?.lowercased()
-            return .stats(rescan: flag == "1" || flag == "true" || flag == "yes")
         case "add":
             return .add(provider: try provider(required: false))
         case "switch":

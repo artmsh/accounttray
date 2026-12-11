@@ -8,20 +8,10 @@ private func parse(_ s: String) throws -> DeepLink { try DeepLink.parse(URL(stri
     #expect(try parse("accounttray://popover") == .popover)
     #expect(try parse("accounttray://refresh") == .refresh)
     #expect(try parse("accounttray://settings") == .settings)
-    #expect(try parse("accounttray://stats") == .stats(rescan: false))
     #expect(try parse("accounttray://add") == .add(provider: nil))
     #expect(try parse("accounttray://add?provider=codex") == .add(provider: .codex))
     #expect(try parse("accounttray://switch?provider=claude&email=a@b.co")
             == .switchAccount(provider: .claude, email: "a@b.co"))
-}
-
-@Test func deepLinkRescanFlag() throws {
-    for on in ["1", "true", "YES"] {
-        #expect(try parse("accounttray://stats?rescan=\(on)") == .stats(rescan: true))
-    }
-    for off in ["0", "false", "", "maybe"] {
-        #expect(try parse("accounttray://stats?rescan=\(off)") == .stats(rescan: false))
-    }
 }
 
 /// Hand-typed links: case, trailing slash, host-less form, raw provider values with a dash.
@@ -29,7 +19,7 @@ private func parse(_ s: String) throws -> DeepLink { try DeepLink.parse(URL(stri
     #expect(try parse("AccountTray://Refresh") == .refresh)
     #expect(try parse("accounttray://settings/") == .settings)
     #expect(try parse("accounttray:popover") == .popover)
-    #expect(try parse("accounttray:///stats?rescan=1") == .stats(rescan: true))
+    #expect(try parse("accounttray:///settings") == .settings)
     #expect(try parse("accounttray://add?provider=Vercel-AI-Gateway") == .add(provider: .vercelAIGateway))
     // Percent-encoded `+` survives as part of the address.
     #expect(try parse("accounttray://switch?email=a%2Btag@b.co&provider=codex")
@@ -38,7 +28,9 @@ private func parse(_ s: String) throws -> DeepLink { try DeepLink.parse(URL(stri
 
 @Test func deepLinkRejectsUnknownRoutes() {
     #expect(throws: DeepLink.ParseError.unknownRoute("quit")) { try parse("accounttray://quit") }
-    #expect(throws: DeepLink.ParseError.unknownRoute("stats/foo")) { try parse("accounttray://stats/foo") }
+    #expect(throws: DeepLink.ParseError.unknownRoute("settings/foo")) { try parse("accounttray://settings/foo") }
+    // The usage window and its route were removed; an old `stats` link is now just unknown.
+    #expect(throws: DeepLink.ParseError.unknownRoute("stats")) { try parse("accounttray://stats?rescan=1") }
     #expect(throws: DeepLink.ParseError.unknownRoute("")) { try parse("accounttray://") }
 }
 

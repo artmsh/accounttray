@@ -1,9 +1,11 @@
 #!/bin/bash
-# accounttray-update — install the rolling snapshot build into /Applications.
+# accounttray-update — install a snapshot build into /Applications.
 #
-# Pull updater for the `snapshot` channel (.forgejo/workflows/snapshot.yml). Run
-# by a LaunchAgent every 10 minutes (packaging/accounttray-update-agent.sh
-# installs it), or by hand. One run:
+# Reads a snapshot.json sidecar from --manifest-url (or
+# ACCOUNTTRAY_UPDATE_MANIFEST_URL); there is no default, because nothing
+# publishes one. hooks/install-post builds the sidecar for the AccountTray.app
+# the local install hook just built and passes it as a file:// URL; it can also
+# be run by hand. One run:
 #
 #   1. fetch snapshot.json; if its shortCommit equals the installed bundle's
 #      ATSnapshotCommit, log one terse "ok" line and exit 0 (the common case);
@@ -16,18 +18,20 @@
 #      the app is not overruled by a background job.
 #
 # Any failure before step 3 leaves the installed app untouched; a failure inside
-# step 3 puts the old bundle back. Every failure exits non-zero and the agent
-# simply tries again next interval — a sha mismatch or a 404 is usually the
-# channel caught mid-republish (the zip is replaced before snapshot.json is).
+# step 3 puts the old bundle back. Every failure exits non-zero; for a remote
+# sidecar, a sha mismatch or a 404 usually means the zip was replaced between
+# the two fetches, and the next run picks up the finished one.
 #
 # Constraints this file is written against:
-#   * /bin/bash is 3.2 and launchd's PATH is minimal, so no bash-4 syntax and
-#     the tools that matter are called by absolute path (a brew curl or jq on
-#     an interactive PATH must not change behaviour between hand and agent runs).
-#   * /usr/bin/curl trusts Forgejo's private CA through the System keychain, so TLS
-#     is verified (unlike Nix's curl, see flake.nix). ACCOUNTTRAY_UPDATE_INSECURE=1
-#     adds -k for a machine that does not trust it; the sha256 still binds the
-#     zip to the sidecar, but then nothing binds the sidecar to Forgejo.
+#   * /bin/bash is 3.2 and a hook's or launchd's PATH is minimal, so no bash-4
+#     syntax and the tools that matter are called by absolute path (a brew curl
+#     or jq on an interactive PATH must not change behaviour between runs). jq
+#     is the exception: /usr/bin/jq exists only from macOS 15, so an older
+#     system names its own with ACCOUNTTRAY_UPDATE_JQ.
+#   * TLS is verified for an https:// sidecar. ACCOUNTTRAY_UPDATE_INSECURE=1
+#     adds -k for a server whose CA this machine does not trust; the sha256
+#     still binds the zip to the sidecar, but then nothing binds the sidecar to
+#     the server.
 #   * Never quit AccountTray by name: an `osascript ... quit` or `killall` hits
 #     every instance, dev builds included (wiki: Quits are not crashes). Only
 #     pids whose executable path is exactly <target>/Contents/MacOS/AccountTray
@@ -41,10 +45,9 @@ set -euo pipefail
 
 readonly APP_NAME="AccountTray"
 readonly BUNDLE_ID="dev.corevector.accounttray"
-readonly DEFAULT_MANIFEST_URL="https://github.com/artmsh/accounttray/releases/download/snapshot/snapshot.json"
 
 CURL=/usr/bin/curl
-JQ=/usr/bin/jq
+JQ="${ACCOUNTTRAY_UPDATE_JQ:-/usr/bin/jq}"
 PLISTBUDDY=/usr/libexec/PlistBuddy
 DITTO=/usr/bin/ditto
 SHASUM=/usr/bin/shasum
@@ -53,7 +56,7 @@ XATTR=/usr/bin/xattr
 OPEN="${ACCOUNTTRAY_UPDATE_OPEN:-/usr/bin/open}"
 
 TARGET_DIR="${ACCOUNTTRAY_UPDATE_TARGET_DIR:-/Applications}"
-MANIFEST_URL="${ACCOUNTTRAY_UPDATE_MANIFEST_URL:-$DEFAULT_MANIFEST_URL}"
+MANIFEST_URL="${ACCOUNTTRAY_UPDATE_MANIFEST_URL:-}"
 LOG_DIR="${ACCOUNTTRAY_UPDATE_LOG_DIR:-$HOME/Library/Application Support/AccountTray}"
 DRY_RUN=0
 FORCE=0
@@ -64,10 +67,11 @@ usage() {
   cat <<EOF
 Usage: accounttray-update [options]
 
-Install the newest AccountTray snapshot into <target-dir>/$APP_NAME.app.
+Install the AccountTray snapshot a snapshot.json sidecar names into
+<target-dir>/$APP_NAME.app.
 
+  --manifest-url URL  read the sidecar from URL (https:// or file://); required
   --target-dir DIR    install into DIR instead of /Applications
-  --manifest-url URL  read the sidecar from URL (https:// or file://)
   --log-dir DIR       write update.log into DIR (default ~/Library/Application Support/AccountTray)
   --dry-run           download and verify, but do not swap, stop or launch anything
   --force             reinstall even when the installed commit is current
@@ -76,7 +80,8 @@ Install the newest AccountTray snapshot into <target-dir>/$APP_NAME.app.
   -h, --help          this text
 
 Environment: ACCOUNTTRAY_UPDATE_TARGET_DIR, _MANIFEST_URL, _LOG_DIR mirror the
-flags; ACCOUNTTRAY_UPDATE_INSECURE=1 passes -k to curl.
+flags; ACCOUNTTRAY_UPDATE_INSECURE=1 passes -k to curl; ACCOUNTTRAY_UPDATE_JQ
+names jq where /usr/bin/jq is missing (macOS 14 and earlier).
 Exit status: 0 = current or updated, 1 = failed (installed app untouched),
 2 = usage, 3 = another run holds the lock.
 EOF
@@ -95,6 +100,18 @@ while [ $# -gt 0 ]; do
     *)              echo "accounttray-update: unknown argument '$1'" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+# Checked before the log dir and the lock exist: a usage error is not a failed
+# run, and a FAILED line here would count towards the stalled-updater mark
+# (UpdateLogHealth).
+if [ -z "$MANIFEST_URL" ]; then
+  echo "accounttray-update: no sidecar to read; pass --manifest-url URL or set ACCOUNTTRAY_UPDATE_MANIFEST_URL" >&2
+  exit 2
+fi
+if [ ! -x "$JQ" ]; then
+  echo "accounttray-update: $JQ is not an executable jq (macOS ships /usr/bin/jq from 15); set ACCOUNTTRAY_UPDATE_JQ" >&2
+  exit 2
+fi
 
 TARGET_DIR="${TARGET_DIR%/}"
 TARGET="$TARGET_DIR/$APP_NAME.app"
@@ -203,8 +220,8 @@ case "$ZIP_SHA" in *[!0-9a-f]*) die "snapshot.json zip sha256 is not hex" ;; esa
 
 INSTALLED=""
 if [ -d "$TARGET" ]; then
-  # A versioned release carries no ATSnapshotCommit (bundle.sh), so it reads as
-  # "not current" and is replaced: installing this agent opts into the channel.
+  # A release build carries no ATSnapshotCommit (bundle.sh without
+  # SNAPSHOT_COMMIT), so it reads as "not current" and is replaced.
   INSTALLED="$(plist_get "$TARGET" ATSnapshotCommit)"
 fi
 
@@ -241,7 +258,8 @@ UNPACK="$(mktemp -d "$TARGET_DIR/.$APP_NAME-update.XXXXXX" 2>>"$LOG")" \
 # holds only the old bundle.
 trap 'rm -rf "$UNPACK"; cleanup' EXIT
 # ditto, not unzip: `ditto -c -k --keepParent` stores xattrs as AppleDouble
-# entries that only ditto folds back (see flake.nix).
+# entries that only ditto folds back; unzip leaves them as ._* files inside the
+# bundle, which then fails codesign --verify.
 "$DITTO" -x -k "$STAGE/app.zip" "$UNPACK" || die "ditto could not unpack the zip"
 NEW="$UNPACK/$APP_NAME.app"
 [ -d "$NEW" ] || die "zip does not contain $APP_NAME.app at its top level"

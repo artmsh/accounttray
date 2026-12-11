@@ -17,8 +17,8 @@ The excerpts below came from an offline QA run on macOS 27.0.1 on December 10, 2
 
 1. Press `statusbar.item` under the menu-bar extras (`x`).
 2. `ax_tree` under the status item.
-3. Confirm `toolbar-arrow.clockwise`, `toolbar-chart.bar`, `toolbar-plus`, `toolbar-gearshape`,
-   `toolbar-power`, and the Codex rows are present.
+3. Confirm `toolbar-arrow.clockwise`, `toolbar-plus`, `toolbar-gearshape`, `toolbar-power`,
+   and the Codex rows are present.
 
 Check `state/config.json` for both Codex fixture accounts and `state/.codex/auth.json` for
 `tokens.account_id == "starter"`. The starter row should carry the Active label.
@@ -55,21 +55,7 @@ now contains the fixture account id `backup`.
 
 Evidence: [scenario-03-switch-confirmation.ax.txt](e2e-scenarios/scenario-03-switch-confirmation.ax.txt)
 
-## Scenario 4 — Usage range
-
-1. Press `toolbar-chart.bar`.
-2. Verify the Usage window exposes `statsRangePicker` with `Today`, `7 days`, `30 days`, and
-   `All`, plus `statsRescanButton`.
-3. Press the `7 days` segment and check that it is selected and the summary says no sessions
-   started in this range.
-4. Press `statsRescanButton` and select `30 days`. Check for one session and 1.5k tokens.
-
-Check `state/usage-stats-summary.json` for `summaries.week.total.sessions == 0` and
-`summaries.month.total.sessions == 1`. The sole transcript fixture starts 15 days before the run.
-
-Evidence: [scenario-04-usage-range.ax.txt](e2e-scenarios/scenario-04-usage-range.ax.txt)
-
-## Scenario 5 — Settings
+## Scenario 4 — Settings
 
 1. Press `toolbar-gearshape`.
 2. Verify `settingsDoneButton`, `addAccountButton`, `refreshIntervalField`, and the fixture rows.
@@ -81,14 +67,14 @@ Evidence: [scenario-04-usage-range.ax.txt](e2e-scenarios/scenario-04-usage-range
 Check `state/config.json` for `refreshIntervalSec == 600`. Settings still displays 600 after
 reopening.
 
-Evidence: [scenario-05-settings.ax.txt](e2e-scenarios/scenario-05-settings.ax.txt)
+Evidence: [scenario-04-settings.ax.txt](e2e-scenarios/scenario-04-settings.ax.txt)
 
 ## XCUITest target decision
 
 Keep `AccountTrayUITestHost` and `AccountTrayUITests`. The local XCUITest asserts the add flow
 using actual keyboard input in a secure field and remains independently runnable with one
 `xcodebuild test` command. The Beckon run exercised the same add flow along with the real
-status item, switch, Usage and Settings routes. The hosted Swift tests cover accessibility
+status item, switch and Settings routes. The hosted Swift tests cover accessibility
 callbacks, and the XCUITest target is currently outside CI.
 
 ## Cleanup

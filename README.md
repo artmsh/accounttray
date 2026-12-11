@@ -1,6 +1,5 @@
 # AccountTray
 
-[![Releases](https://img.shields.io/badge/releases-GitHub-blue)](https://github.com/artmsh/accounttray/releases)
 [![Platform](https://img.shields.io/badge/macOS-13%2B-black?logo=apple)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6-orange?logo=swift)](https://swift.org)
 
@@ -39,35 +38,28 @@ balance, and an account without a token reads "unavailable":
 - **API keys** — DeepSeek, Anthropic / OpenAI platform, OpenRouter, Vercel AI Gateway; all but
   DeepSeek are verified before they are stored. Where spend needs an admin or management key, a
   plain key is still an account: the row says which key the missing reading needs, without error.
-- **Quota alerts** — opt-in notifications at 70 % / 90 % used (or a DeepSeek balance at zero), one
-  per metric, plus a recovered notice.
-- **Usage window** — token, cost and session totals from the agent CLIs' local logs (see below).
+- **Quota alerts** — on by default, one switch in Settings: notifications at 70 % / 90 % used
+  (or a DeepSeek balance at zero), one per metric, plus a recovered notice.
 - **Keychain-free credential pool** (optional) — a Bitwarden-compatible vault instead of the
   Keychain, so unsigned builds stop re-prompting ([`docs/VAULT.md`](docs/VAULT.md)).
 - **Dark / light**, and self-contained: no `clz` / `cb` / provider CLIs needed at runtime.
 
 ## Install
 
-- **Release** — the `.dmg` or `.zip` from [Releases](https://github.com/artmsh/accounttray/releases), into
-  `/Applications`. Not notarized: right-click → Open on first launch.
-- **Snapshot** — rebuilt from every green push to `main`, Apple Development-signed:
-  `curl -LO https://github.com/artmsh/accounttray/releases/download/snapshot/AccountTray-snapshot.dmg`.
-  `packaging/accounttray-update-agent.sh install` keeps `/Applications` on it automatically.
-- **Nix** (Apple Silicon) — `nix profile install git+https://github.com/artmsh/accounttray` installs the
-  prebuilt release; see [`docs/NIX.md`](docs/NIX.md).
+There are no prebuilt releases; AccountTray is built from source with Xcode's Swift 6 toolchain.
+
 - **Source** — `./packaging/bundle.sh && open AccountTray.app`.
+- **Install hook** — `git config core.hooksPath hooks` rebuilds and installs
+  `/Applications/AccountTray.app` whenever `main` moves; first set `CODESIGN_IDENTITY` in
+  `hooks/install.conf` to your own identity or `-`; needs `jq` (built in from macOS 15), and a
+  machine that ran the old snapshot LaunchAgent must remove it first
+  ([`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md#local-install-hook)).
+- **Nix** (Apple Silicon) — `nix profile install git+https://github.com/artmsh/accounttray` builds
+  from source with your Xcode; the daemon needs `sandbox = relaxed` or `false`
+  ([`docs/NIX.md`](docs/NIX.md)).
 
-Channels, the auto-installer, signing, Gatekeeper and versioning:
+Versioning, signing, notarization and the install hook:
 [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md).
-
-## Usage window
-
-The chart icon opens a window of totals mined from the agent CLIs' own session logs (Claude Code,
-Codex, Antigravity, legacy Gemini CLI) for a range picked in its header — today, 7 days, 30 days or
-all time: tokens, API-equivalent cost, recorded model time, sessions per CLI (Codex subagent threads
-counted separately), tool calls per session, session length and peak context. Nothing leaves the
-machine. It opens on the last scan's saved totals and says "Updating…" while an incremental rescan
-runs. Sources, cache files and `pricing.json` for unpriced models: [`docs/CONFIG.md`](docs/CONFIG.md#usage-window).
 
 ## Deep links
 
@@ -77,7 +69,6 @@ runs. Sources, cache files and `pricing.json` for unpriced models: [`docs/CONFIG
 |---|---|
 | `popover` | toggle the menu-bar popover |
 | `refresh` | refresh every account's quota |
-| `stats` / `stats?rescan=1` | open the usage window / and rescan transcripts |
 | `settings` | open Settings |
 | `add` / `add?provider=codex` | open add-account, optionally on that provider |
 | `switch?provider=claude&email=you@example.com` | ask to switch; you still confirm in the popover |
@@ -88,7 +79,7 @@ Unknown or malformed links are logged and ignored.
 
 Accounts are `{provider, email}` pairs in `~/.config/account-tray/config.json`, added from the
 menu-bar **＋**; credentials sit in the app's Keychain pool or a vault. Provider quota sources,
-switching semantics, the optional Antigravity `gcpProject` panel and usage pricing:
+switching semantics, and the optional Antigravity `gcpProject` panel:
 [`docs/CONFIG.md`](docs/CONFIG.md).
 
 A Codex or Antigravity login that switchyard has imported is the
@@ -96,7 +87,7 @@ router's to refresh: turn on **Refreshed by switchyard** under the account in Se
 `"refreshedBy": "switchyard"` on its `config.json` entry). AccountTray then never spends that
 grant's refresh token. With a `switchyard` block in `config.json` (router URL and delegation key
 file), a marked Codex account holds a router-minted delegation that refreshes at the router, so
-**Use** and switch.yard work on the same login at once; without it the account is read-only and has
+**Use** and the router work on the same login at once; without it the account is read-only and has
 no **Use** ([`docs/CONFIG.md`](docs/CONFIG.md#refreshed-by-switchyard-router-owned-accounts)).
 
 ## Development
@@ -105,16 +96,16 @@ no **Use** ([`docs/CONFIG.md`](docs/CONFIG.md#refreshed-by-switchyard-router-own
 swift build           # build
 swift test            # unit tests (Core + app logic); no network, vault, real credentials or $HOME writes
 ./packaging/bundle.sh # build + version-stamp + sign AccountTray.app (ad-hoc unless CODESIGN_IDENTITY)
-./packaging/test-signing.sh # E2E of the CI signing path with a throwaway self-signed identity
+./packaging/test-signing.sh # E2E of the signing path with a throwaway self-signed identity
 ./packaging/notarize.sh # notarize + staple a Developer-ID-signed AccountTray.app (see docs/DISTRIBUTION.md)
 
-nix develop           # release/packaging tooling (jq, curl, shellcheck, xcodegen) — no Swift:
+nix develop           # packaging tooling (jq, curl, shellcheck, xcodegen) — no Swift:
                       # the Swift toolchain is your Xcode, see docs/NIX.md
 
 # README screenshots (popover.png, states.png) from the real MenuView over fixture accounts:
 ACCOUNTTRAY_RENDER_SCREENSHOTS=$PWD/docs/screenshots swift test --filter ReadmeScreenshotTests
 
-# UI end-to-end test (needs an interactive automation session — local only, not in CI):
+# UI end-to-end test (needs an interactive automation session):
 xcodegen generate
 xcodebuild test -project AccountTray.xcodeproj -scheme AccountTrayUITestHost \
   -destination 'platform=macOS' CODE_SIGN_IDENTITY=-
@@ -127,8 +118,8 @@ pool, usage coordinator, active-account writer, quota-alert evaluator + coordina
 `SwitchOverlays`, `SettingsView`, `AppShell` (glance + window router), recreated from a
 [claude.ai/design](https://claude.ai/design) prototype ([`DESIGN.md`](DESIGN.md)). Every domain
 term, with the file it lives in, is in [`docs/GLOSSARY.md`](docs/GLOSSARY.md). There is
-no CI on GitHub yet: run `swift test` and `./packaging/test-accounttray-update.sh` locally, and
-upload release archives to GitHub Releases by hand. `AccountTray.xcodeproj` is generated
+no CI on GitHub yet: run `swift test` and `./packaging/test-accounttray-update.sh` locally.
+`AccountTray.xcodeproj` is generated
 from `project.yml` by [xcodegen](https://github.com/yonaskolb/XcodeGen) and not committed.
 
 ## License

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end check of packaging/with-signing-keychain.sh + bundle.sh, the path
-# snapshot.yml and the release job sign through. Not part of `swift test`: it
+# a build signs through with an identity from a .p12. Not part of `swift test`: it
 # builds the release bundle (twice) and creates and deletes a temp keychain.
 #
 #   ./packaging/test-signing.sh

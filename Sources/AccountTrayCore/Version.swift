@@ -10,9 +10,8 @@ public enum AccountTrayCore {
     /// - `CFBundleVersion`, the build id. `packaging/bundle.sh` stamps `VERSION`
     ///   into it for a release and `<VERSION>.<commit count>` (e.g. `5.96`) for a
     ///   snapshot. It is shown only when it says something the short version does
-    ///   not, so a release stays a bare `v5`. It is the same number the snapshot
-    ///   release is titled with, which is what makes a bug report matchable to a
-    ///   download.
+    ///   not, so a release stays a bare `v5`. Together with the commit below it
+    ///   is what makes a bug report matchable to the build that produced it.
     /// - `ATSnapshotCommit`, the short sha a snapshot was built from (stamped when
     ///   `SNAPSHOT_COMMIT` is set). Released bundles omit the key entirely.
     ///

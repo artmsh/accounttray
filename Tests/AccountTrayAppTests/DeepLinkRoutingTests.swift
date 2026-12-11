@@ -48,6 +48,7 @@ final class DeepLinkRoutingTests: XCTestCase {
 
     func testUnknownAndForeignLinksAreIgnored() {
         delegate.open(URL(string: "accounttray://quit")!)
+        delegate.open(URL(string: "accounttray://stats?rescan=1")!)   // route removed with the usage window
         delegate.open(URL(string: "https://switch?provider=claude&email=me@x.io")!)
         XCTAssertNil(delegate.model.confirmTarget)
         XCTAssertNil(delegate.model.toast)

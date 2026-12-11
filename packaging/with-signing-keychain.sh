@@ -10,15 +10,14 @@
 # exported. With either one empty it prints a loud warning and runs the command
 # ad-hoc, which is how every build worked before #22.
 #
-# Why this shape, on this runner: the `mac` runner is a LaunchAgent running as
-# the same user as the desktop session, so anything left behind lands in the
-# user's real environment. Hence:
+# Why this shape: the command runs as the same user as the desktop session, so
+# anything left behind lands in the user's real environment. Hence:
 #   * the keychain has to be on the user's search list while codesign runs —
 #     `codesign --keychain` alone answers "no identity found" for a keychain
 #     that is not on it (checked on macOS 26) — so the list is captured first
-#     and put back exactly by the EXIT trap. ci.yml's original import prepended
-#     `build.keychain` and never restored anything, which on this runner means
-#     the user's live search list grows a dangling entry on every run;
+#     and put back exactly by the EXIT trap. An import that prepends
+#     `build.keychain` and never restores anything leaves the user's live
+#     search list with a dangling entry after every run;
 #   * the keychain is deleted by the same trap, so a failed build cleans up too,
 #     without a step-level `if: always()`. Entries left by a run that was
 #     SIGKILLed (no trap) are pruned from the captured list on the next run;
@@ -30,7 +29,7 @@
 # "Apple Development: …" certs — and `codesign -s <name>` refuses an ambiguous
 # name. The designated requirement of an Apple Development / Developer ID
 # signature pins the leaf CN, not the cert, so a renewed cert with the same
-# name keeps the same code identity (see the "Signing and release safety" wiki).
+# name keeps the same code identity.
 #
 # IDENTITY_MATCH (optional): substring the identity name must contain, e.g.
 # "Developer ID Application". A secret holding the wrong kind of cert then

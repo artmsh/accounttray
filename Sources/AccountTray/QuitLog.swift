@@ -105,7 +105,7 @@ enum QuitLog {
         context(frontmost: NSWorkspace.shared.frontmostApplication?.localizedName,
                 senderActive: senderPID.flatMap { NSRunningApplication(processIdentifier: $0)?.isActive },
                 // `canBecomeMain` excludes the status item's own window and the popover's, which
-                // are always there — leaving the count meaning "Settings/Usage windows open",
+                // are always there — leaving the count meaning "Settings window open",
                 // which is what an AutoQuit-style "last window closed" rule would be reacting to.
                 windows: NSApp?.windows.filter { $0.isVisible && $0.canBecomeMain }.count ?? 0,
                 uptime: now.timeIntervalSince(launchedAt),

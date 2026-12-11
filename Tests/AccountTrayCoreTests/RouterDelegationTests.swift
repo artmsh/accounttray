@@ -452,17 +452,17 @@ private let otherCred = CodexCred(accessToken: "b", accountId: "acct-2",
 @Test func theSwitchyardBlockRoundTripsAndIsOmittedWhenAbsent() throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("sy-\(UUID().uuidString).json")
     defer { try? FileManager.default.removeItem(at: url) }
-    let json = #"{"refreshIntervalSec":300,"accounts":[],"switchyard":{"url":"https://switch.yard","delegationKeyFile":"~/k"}}"#
+    let json = #"{"refreshIntervalSec":300,"accounts":[],"switchyard":{"url":"https://router.example","delegationKeyFile":"~/k"}}"#
     try Data(json.utf8).write(to: url)
     var cfg = try AppConfig.load(from: url)
-    #expect(cfg.switchyard == SwitchyardSettings(url: "https://switch.yard", delegationKeyFile: "~/k"))
+    #expect(cfg.switchyard == SwitchyardSettings(url: "https://router.example", delegationKeyFile: "~/k"))
     #expect(cfg.switchyard?.keyFileURL.path == FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("k").path)
     cfg.alertsEnabled = false
     try cfg.save(to: url)
     #expect(try AppConfig.load(from: url).switchyard == cfg.switchyard)
     try AppConfig().save(to: url)
     #expect(!(try String(contentsOf: url, encoding: .utf8)).contains("switchyard"))
-    #expect(SwitchyardSettings(url: "https://switch.yard").keyFileURL.path.hasSuffix(".config/account-tray/switchyard-delegation-key"))
+    #expect(SwitchyardSettings(url: "https://router.example").keyFileURL.path.hasSuffix(".config/account-tray/switchyard-delegation-key"))
 }
 
 @Test func theHolderLabelNamesTheShortHost() {

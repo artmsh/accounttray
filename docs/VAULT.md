@@ -2,8 +2,8 @@
 
 AccountTray keeps one credential per configured account in the macOS login Keychain, under the
 service `dev.corevector.accounttray`. macOS binds each item's ACL to the code identity that created
-it. An **ad-hoc signed** build (the default, and what the Releases page ships until Developer ID
-signing is set up) gets a *new* identity on every build — so after each update macOS no longer
+it. An **ad-hoc signed** build (the default when `CODESIGN_IDENTITY` is unset) gets a *new* identity
+on every build — so after each update macOS no longer
 recognises the app that wrote those items and prompts for each one, "Always Allow" or not.
 
 The vault removes that. AccountTray can keep its credential pool in a Bitwarden-compatible vault
@@ -43,9 +43,9 @@ A **stable code signature** still matters for the app's *own* pool when no vault
 because the ACL you approve once then stays valid across updates. Any identity that is stable
 across rebuilds will do, including a self-signed code-signing certificate, which needs no paid Apple
 membership — `packaging/bundle.sh` signs with whatever `CODESIGN_IDENTITY` names and only defaults
-to ad-hoc (`-`). The snapshot channel signs with the free-team Apple Development cert when its
-secrets are set (`docs/DISTRIBUTION.md`, *Snapshot signing*); the Developer ID path additionally
-gets notarization and a Gatekeeper-clean first launch.
+to ad-hoc (`-`). A free-team Apple Development certificate is enough
+([`docs/DISTRIBUTION.md`](DISTRIBUTION.md#signing)); a Developer ID identity additionally allows
+notarization and a Gatekeeper-clean first launch.
 
 ## Setup
 

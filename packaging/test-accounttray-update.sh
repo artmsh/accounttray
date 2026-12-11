@@ -2,7 +2,7 @@
 # Hermetic tests for packaging/accounttray-update.sh.
 #
 # Everything happens under one temp dir: fake bundles (a tiny compiled Mach-O,
-# ad-hoc signed), zips packed the way snapshot.yml packs them, file:// sidecars,
+# ad-hoc signed), zips packed the way hooks/install-post packs them, file:// sidecars,
 # and a stub in place of /usr/bin/open that records instead of launching. The
 # network, /Applications and the user's running AccountTray are never touched —
 # the updater only ever signals pids whose executable is inside the temp target.
@@ -158,7 +158,7 @@ check "update leaves no staging dir"              '[ "$(leftovers)" = 0 ]'
 RUNNING_PID=""
 rm -f "$OPENED"
 
-# 7. a versioned release (no ATSnapshotCommit) is replaced by the snapshot
+# 7. a release build (no ATSnapshotCommit) is replaced by the snapshot
 make_bundle "$APPS" ""
 run good
 check "release build is replaced"                 '[ $RC = 0 ] && [ "$(installed)" = aaaa111 ]'
@@ -192,6 +192,30 @@ check "unwritable target is logged"               'grep -q "could not create a s
 # 11. bad usage
 run good --bogus
 check "unknown flag exits 2"                      '[ $RC = 2 ]'
+
+# 12. no sidecar URL: a usage error, not a failed run, so update.log and the lock stay untouched
+before="$(wc -l < "$LOGS/update.log")"
+RC=0
+env -u ACCOUNTTRAY_UPDATE_MANIFEST_URL "$UPDATE" --target-dir "$APPS" --log-dir "$LOGS" > "$T/out" 2>&1 || RC=$?
+check "missing manifest URL exits 2"              '[ $RC = 2 ]'
+check "missing manifest URL names flag and env"   'grep -q -- "--manifest-url" "$T/out" && grep -q ACCOUNTTRAY_UPDATE_MANIFEST_URL "$T/out"'
+check "missing manifest URL writes no log line"   '[ "$(wc -l < "$LOGS/update.log")" -eq $before ]'
+check "missing manifest URL leaves no lock"       '[ ! -e "$LOGS/update.lock" ]'
+RC=0
+ACCOUNTTRAY_UPDATE_MANIFEST_URL="file://$T/good.json" "$UPDATE" --target-dir "$APPS" --log-dir "$LOGS" > "$T/out" 2>&1 || RC=$?
+check "manifest URL from the environment works"   '[ $RC = 0 ] && grep -q "aaaa111" "$T/out"'
+
+# 13. jq: a missing one is a usage error naming the override; the override is used
+run good
+before="$(wc -l < "$LOGS/update.log")"
+RC=0
+ACCOUNTTRAY_UPDATE_JQ="$T/no-jq" "$UPDATE" --target-dir "$APPS" --log-dir "$LOGS" --manifest-url "file://$T/good.json" > "$T/out" 2>&1 || RC=$?
+check "missing jq exits 2"                        '[ $RC = 2 ]'
+check "missing jq names ACCOUNTTRAY_UPDATE_JQ"     'grep -q ACCOUNTTRAY_UPDATE_JQ "$T/out"'
+check "missing jq writes no log line"             '[ "$(wc -l < "$LOGS/update.log")" -eq $before ]'
+RC=0
+ACCOUNTTRAY_UPDATE_JQ=/usr/bin/jq "$UPDATE" --target-dir "$APPS" --log-dir "$LOGS" --manifest-url "file://$T/good.json" > "$T/out" 2>&1 || RC=$?
+check "ACCOUNTTRAY_UPDATE_JQ is honoured"          '[ $RC = 0 ]'
 
 echo "# $pass passed, $fail failed"
 [ "$fail" = 0 ]

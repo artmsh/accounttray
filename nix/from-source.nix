@@ -1,5 +1,5 @@
-# AccountTray built FROM THIS SOURCE TREE with the machine's own Xcode — the
-# opt-in, IMPURE counterpart to the prebuilt outputs in flake.nix (#27).
+# AccountTray built FROM THIS SOURCE TREE with the machine's own Xcode. This is
+# the flake's default package, and it is IMPURE (#27).
 #
 # It sidesteps every blocker listed at the top of flake.nix rather than solving
 # it: Swift 6 comes from /usr/bin/swift (the xcrun shim into Xcode), and
@@ -72,8 +72,12 @@ stdenvNoCC.mkDerivation {
     mkdir -p "$out/Applications"
     cp -R AccountTray.app "$out/Applications/AccountTray.app"
 
-    # An exec wrapper, not a symlink — see mkAccountTray in flake.nix for why
-    # a symlinked binary loses Bundle.main (and with it every notification).
+    # An exec wrapper, not a symlink. Exec'ing the binary through a symlink
+    # leaves CFBundle resolving Bundle.main to the symlink's own directory:
+    # bundleIdentifier comes back nil, so SystemNotificationDelivery treats the
+    # app as unbundled and drops every quota alert, and Settings reports the
+    # version as "dev". The wrapper also survives the ~/.nix-profile/bin
+    # indirection.
     mkdir -p "$out/bin"
     cat > "$out/bin/accounttray" <<EOF
     #!${runtimeShell}
@@ -83,8 +87,9 @@ stdenvNoCC.mkDerivation {
     runHook postInstall
   '';
 
-  # Same reason as the prebuilt outputs: strip and the darwin auto-signing hook
-  # would both invalidate the signature bundle.sh just applied.
+  # Strip and the darwin auto-signing hook would both invalidate the signature
+  # bundle.sh just applied, and the app would then be refused at launch as
+  # "damaged". dontStrip alone is not enough: the signing hook still runs.
   dontFixup = true;
 
   meta = {
@@ -92,6 +97,7 @@ stdenvNoCC.mkDerivation {
       "AccountTray ${version} built from the flake's own source with the system Xcode "
       + "(impure: needs sandbox = relaxed or false; ad-hoc signed). See docs/NIX.md.";
     inherit homepage platforms;
+    license = lib.licenses.asl20;
     mainProgram = "accounttray";
     sourceProvenance = [ lib.sourceTypes.fromSource ];
   };
